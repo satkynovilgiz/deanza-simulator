@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.venv/
+data/cache/
+references/
+test-results/
+# private / third-party reference material: never bundle or commit
+/*.jpg
+/*.jpeg
+/*.png
+/*.pdf
+__pycache__/
