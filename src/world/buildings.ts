@@ -163,9 +163,23 @@ export class CampusBuilder {
       f.quad('plain', [0, 2.6, b.floor], [L, 2.6, b.floor], [L, 2.6, b.top], [0, 2.6, b.top], 0x35322e); this.box(f, 0, L, 0, 0.4, b.floor - 1, P);
     });
   }
+  /** rows of photovoltaic modules laid inside an outline; `dir` is the direction the rows run */
+  panels(area: P2[], z: number, dir: number, inset: number, len = 4.1, wid = 2, gap = 0.28) {
+    const c = Math.cos(dir), s = Math.sin(dir), loc = area.map(([x, y]): P2 => [x * c + y * s, -x * s + y * c]), xs = loc.map((p) => p[0]), ys = loc.map((p) => p[1]), W = (x: number, y: number): P2 => [x * c - y * s, x * s + y * c];
+    for (let y = Math.min(...ys) + inset; y + wid < Math.max(...ys) - inset + 0.01; y += wid + gap) for (let x = Math.min(...xs) + inset; x + len < Math.max(...xs) - inset + 0.01; x += len + 0.1) {
+      const q = [W(x, y), W(x + len, y), W(x + len, y + wid), W(x, y + wid)]; if (!q.every((p) => pointInPoly(p[0], p[1], area))) continue; this.m.poly('panel', q.map((p, i): V3 => [p[0], z + (i > 1 ? 0.16 : 0), -p[1]]), 0xffffff);
+    }
+  }
+  /** spherical cap on a roof */
+  dome(e: number, n: number, R: number, h: number, z: number, col: number) {
+    const A = 32, B = 8, S = (R * R + h * h) / (2 * h), mx = Math.asin(Math.min(1, R / S)), pt = (i: number, j: number): V3 => { const q = (i / A) * Math.PI * 2, t = mx * (1 - j / B); return [e + Math.cos(q) * Math.sin(t) * S, z + Math.cos(t) * S - (S - h), -(n + Math.sin(q) * Math.sin(t) * S)]; };
+    for (let i = 0; i < A; i++) for (let j = 0; j < B; j++) this.m.poly('plain', j === B - 1 ? [pt(i, j), pt(i + 1, j), pt(i, B)] : [pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1)], i % 4 ? col : 0x2c93b4);
+    for (let i = 0; i < A; i++) { const a = pt(i, 0), b = pt(i + 1, 0); this.m.poly('stucco', [[a[0], z - 0.8, a[2]], [b[0], z - 0.8, b[2]], b, a], 0xf2efe8); }
+  }
   canopy(b: Building) {
+    // dark roofs in the aerial are photovoltaic
     const z = b.top, w: P2[] = b.outline, ax = Math.max(...w.map((p) => p[0])), ix = Math.min(...w.map((p) => p[0])), ay = Math.max(...w.map((p) => p[1])), iy = Math.min(...w.map((p) => p[1]));
-    this.flat(w, [], z, 'plain', 0x1d2a44); const r = [...w].reverse(), tr = THREE.ShapeUtils.triangulateShape(V2(w), []); this.m.poly('plain', r.map((p) => [p[0], z - 0.15, -p[1]]), 0x8a8d90, undefined, undefined, tr.map((t) => t.map((i) => w.length - 1 - i)));
+    const c = new THREE.Color(roofColour(b.id, 0xffffff)), solar = ax - ix > 5 && c.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace).l < 0.62; this.flat(w, [], z, 'plain', solar ? 0xaeb4b8 : 0xb9bcbd); if (solar) this.panels(w, z + 0.06, b.id === 'way/916897952' ? 0 : Math.PI / 2, 0.4); const r = [...w].reverse(), tr = THREE.ShapeUtils.triangulateShape(V2(w), []); this.m.poly('plain', r.map((p) => [p[0], z - 0.15, -p[1]]), 0x8a8d90, undefined, undefined, tr.map((t) => t.map((i) => w.length - 1 - i)));
     w.forEach((p, i) => { const q = w[(i + 1) % w.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); Frame.edge(this.m, p, q).quad('plain', [0, 0, z - 0.15], [L, 0, z - 0.15], [L, 0, z], [0, 0, z], 0xa4a7aa); });
     if (b.conf.height !== 'measured' && ax - ix < 8) return;
     for (let x = ix + 4; x < ax - 2; x += 9) for (let y = iy + 3; y < ay - 1; y += 11) { const f = new Frame(this.m, [x, y], 1, 0); f.box('plain', -0.13, 0.13, -0.13, 0.13, b.floor - 1, z - 0.1, 0xb8bab8); this.box(f, -0.13, 0.13, -0.13, 0.13, b.floor - 1, z); }
