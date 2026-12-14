@@ -1,0 +1,1731 @@
+[
+ {
+  "id": "way/95614518",
+  "name": "Flint Center Parking Structure",
+  "source": "https://www.openstreetmap.org/way/95614518",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "10.1",
+  "lidarRoofAboveFloor": 10.35,
+  "registrationShiftM": [
+   1.0,
+   -0.5
+  ],
+  "discrepancy": "The Flint Center theatre itself is demolished; only the garage remains"
+ },
+ {
+  "id": "way/221796549",
+  "name": "Library",
+  "source": "https://www.openstreetmap.org/way/221796549",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "source-supported",
+   "entrance": "source-supported"
+  },
+  "osmHeight": "9.1",
+  "lidarRoofAboveFloor": 8.35,
+  "registrationShiftM": [
+   1.0,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221796550",
+  "name": "Stelling Parking Structure",
+  "source": "https://www.openstreetmap.org/way/221796550",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "8.2",
+  "lidarRoofAboveFloor": 7.09,
+  "registrationShiftM": [
+   1.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221796551",
+  "name": "Planetarium",
+  "source": "https://www.openstreetmap.org/way/221796551",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "9.8",
+  "lidarRoofAboveFloor": 6.48,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": "College map label PLT"
+ },
+ {
+  "id": "way/221796552",
+  "name": "Administration Building",
+  "source": "https://www.openstreetmap.org/way/221796552",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "source-supported",
+   "entrance": "source-supported"
+  },
+  "osmHeight": "5.5",
+  "lidarRoofAboveFloor": 5.12,
+  "registrationShiftM": [
+   1.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221796554",
+  "name": "Building G",
+  "source": "https://www.openstreetmap.org/way/221796554",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "3.0",
+  "lidarRoofAboveFloor": 3.98,
+  "registrationShiftM": [
+   0.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221796556",
+  "name": "Learning Center West",
+  "source": "https://www.openstreetmap.org/way/221796556",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "9.1",
+  "lidarRoofAboveFloor": 8.48,
+  "registrationShiftM": [
+   1.0,
+   -1.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964537",
+  "name": "S1",
+  "source": "https://www.openstreetmap.org/way/221964537",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "6.1",
+  "lidarRoofAboveFloor": 5.13,
+  "registrationShiftM": [
+   0.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964538",
+  "name": "PE4",
+  "source": "https://www.openstreetmap.org/way/221964538",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "7.6",
+  "lidarRoofAboveFloor": 3.29,
+  "registrationShiftM": [
+   1.0,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964540",
+  "name": "Campus Center",
+  "source": "https://www.openstreetmap.org/way/221964540",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "source-supported",
+   "entrance": "source-supported"
+  },
+  "osmHeight": "6.1",
+  "lidarRoofAboveFloor": 5.28,
+  "registrationShiftM": [
+   0.5,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964541",
+  "name": "Building S7",
+  "source": "https://www.openstreetmap.org/way/221964541",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.5",
+  "lidarRoofAboveFloor": 5.08,
+  "registrationShiftM": [
+   1.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964542",
+  "name": "Building PE1",
+  "source": "https://www.openstreetmap.org/way/221964542",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "7.6",
+  "lidarRoofAboveFloor": 8.73,
+  "registrationShiftM": [
+   -2.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964543",
+  "name": "Building S4",
+  "source": "https://www.openstreetmap.org/way/221964543",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.5",
+  "lidarRoofAboveFloor": 5.17,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964544",
+  "name": "Building E2",
+  "source": "https://www.openstreetmap.org/way/221964544",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.8",
+  "lidarRoofAboveFloor": 5.16,
+  "registrationShiftM": [
+   0.5,
+   0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964545",
+  "name": "Building PE2",
+  "source": "https://www.openstreetmap.org/way/221964545",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "7.6",
+  "lidarRoofAboveFloor": 8.83,
+  "registrationShiftM": [
+   -2.0,
+   2.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964546",
+  "name": "Seminar Building",
+  "source": "https://www.openstreetmap.org/way/221964546",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "7.0",
+  "lidarRoofAboveFloor": 5.08,
+  "registrationShiftM": [
+   0.5,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964547",
+  "name": "Building S5",
+  "source": "https://www.openstreetmap.org/way/221964547",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "6.4",
+  "lidarRoofAboveFloor": 5.15,
+  "registrationShiftM": [
+   0.5,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964548",
+  "name": "Building PE6",
+  "source": "https://www.openstreetmap.org/way/221964548",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "7.6",
+  "lidarRoofAboveFloor": 5.02,
+  "registrationShiftM": [
+   -2.0,
+   2.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964549",
+  "name": "Building E3",
+  "source": "https://www.openstreetmap.org/way/221964549",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.8",
+  "lidarRoofAboveFloor": 5.09,
+  "registrationShiftM": [
+   1.0,
+   2.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964550",
+  "name": "Building S3",
+  "source": "https://www.openstreetmap.org/way/221964550",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.5",
+  "lidarRoofAboveFloor": 5.15,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964552",
+  "name": "Building PE5",
+  "source": "https://www.openstreetmap.org/way/221964552",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "7.6",
+  "lidarRoofAboveFloor": 3.25,
+  "registrationShiftM": [
+   1.0,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221964553",
+  "name": "Kirsch Center",
+  "source": "https://www.openstreetmap.org/way/221964553",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "10.4",
+  "lidarRoofAboveFloor": 10.27,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221966564",
+  "name": "Forum",
+  "source": "https://www.openstreetmap.org/way/221966564",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.8",
+  "lidarRoofAboveFloor": 5.66,
+  "registrationShiftM": [
+   0.5,
+   0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221966565",
+  "name": "Building E1",
+  "source": "https://www.openstreetmap.org/way/221966565",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.8",
+  "lidarRoofAboveFloor": 5.5,
+  "registrationShiftM": [
+   0.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221966566",
+  "name": "Building L2",
+  "source": "https://www.openstreetmap.org/way/221966566",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.5",
+  "lidarRoofAboveFloor": 5.15,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221966567",
+  "name": "Science Center SC1",
+  "source": "https://www.openstreetmap.org/way/221966567",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "10.1",
+  "lidarRoofAboveFloor": 9.9,
+  "registrationShiftM": [
+   1.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221966568",
+  "name": "Building L7",
+  "source": "https://www.openstreetmap.org/way/221966568",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.5",
+  "lidarRoofAboveFloor": 5.3,
+  "registrationShiftM": [
+   0.5,
+   0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221966569",
+  "name": "Science Center SC2",
+  "source": "https://www.openstreetmap.org/way/221966569",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "10.1",
+  "lidarRoofAboveFloor": 9.82,
+  "registrationShiftM": [
+   2.0,
+   -2.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/221966570",
+  "name": "Science Center SC3",
+  "source": "https://www.openstreetmap.org/way/221966570",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "8.5",
+  "lidarRoofAboveFloor": 9.42,
+  "registrationShiftM": [
+   1.0,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229368118",
+  "name": "Building A5",
+  "source": "https://www.openstreetmap.org/way/229368118",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.8",
+  "lidarRoofAboveFloor": 6.06,
+  "registrationShiftM": [
+   1.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229368119",
+  "name": "Multicultural Center",
+  "source": "https://www.openstreetmap.org/way/229368119",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.8",
+  "lidarRoofAboveFloor": 5.1,
+  "registrationShiftM": [
+   -2.0,
+   2.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229368120",
+  "name": "Building A1",
+  "source": "https://www.openstreetmap.org/way/229368120",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "6.1",
+  "lidarRoofAboveFloor": 5.8,
+  "registrationShiftM": [
+   1.0,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229368121",
+  "name": "Building A2",
+  "source": "https://www.openstreetmap.org/way/229368121",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "3.7",
+  "lidarRoofAboveFloor": 3.56,
+  "registrationShiftM": [
+   0.5,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229368122",
+  "name": "Registration & Student Services Building",
+  "source": "https://www.openstreetmap.org/way/229368122",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "8.5",
+  "lidarRoofAboveFloor": 6.92,
+  "registrationShiftM": [
+   -2.0,
+   2.0
+  ],
+  "discrepancy": "OSM name differs from college map 05/25; college name used"
+ },
+ {
+  "id": "way/229368123",
+  "name": "Baldwin Winery Building",
+  "source": "https://www.openstreetmap.org/way/229368123",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "7.0",
+  "lidarRoofAboveFloor": 6.17,
+  "registrationShiftM": [
+   1.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229368124",
+  "name": "Building A3",
+  "source": "https://www.openstreetmap.org/way/229368124",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "6.4",
+  "lidarRoofAboveFloor": 5.84,
+  "registrationShiftM": [
+   0.5,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229368125",
+  "name": "Building A6",
+  "source": "https://www.openstreetmap.org/way/229368125",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.2",
+  "lidarRoofAboveFloor": 5.14,
+  "registrationShiftM": [
+   0.5,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229368126",
+  "name": "A8 (Creative Arts Classrooms)",
+  "source": "https://www.openstreetmap.org/way/229368126",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "7.9",
+  "lidarRoofAboveFloor": 4.63,
+  "registrationShiftM": [
+   0.0,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229368127",
+  "name": "Building A7",
+  "source": "https://www.openstreetmap.org/way/229368127",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.8",
+  "lidarRoofAboveFloor": 5.97,
+  "registrationShiftM": [
+   1.0,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229368128",
+  "name": "Building A4",
+  "source": "https://www.openstreetmap.org/way/229368128",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "10.4",
+  "lidarRoofAboveFloor": 3.33,
+  "registrationShiftM": [
+   1.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229369947",
+  "name": "Building L6",
+  "source": "https://www.openstreetmap.org/way/229369947",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.5",
+  "lidarRoofAboveFloor": 5.17,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229369948",
+  "name": "Building L8",
+  "source": "https://www.openstreetmap.org/way/229369948",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.2",
+  "lidarRoofAboveFloor": 5.16,
+  "registrationShiftM": [
+   1.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229369949",
+  "name": "Building F3",
+  "source": "https://www.openstreetmap.org/way/229369949",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "4.3",
+  "lidarRoofAboveFloor": 3.52,
+  "registrationShiftM": [
+   0.5,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229369950",
+  "name": "Building F1",
+  "source": "https://www.openstreetmap.org/way/229369950",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "4.3",
+  "lidarRoofAboveFloor": 3.66,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229369951",
+  "name": "Advanced Technology Center",
+  "source": "https://www.openstreetmap.org/way/229369951",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "11.0",
+  "lidarRoofAboveFloor": 10.19,
+  "registrationShiftM": [
+   -2.0,
+   2.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229369952",
+  "name": "Building L1",
+  "source": "https://www.openstreetmap.org/way/229369952",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.5",
+  "lidarRoofAboveFloor": 5.15,
+  "registrationShiftM": [
+   1.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229369953",
+  "name": "Building L3",
+  "source": "https://www.openstreetmap.org/way/229369953",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.5",
+  "lidarRoofAboveFloor": 5.15,
+  "registrationShiftM": [
+   1.0,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229369954",
+  "name": "Child Development Center",
+  "source": "https://www.openstreetmap.org/way/229369954",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.8",
+  "lidarRoofAboveFloor": 4.1,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229369955",
+  "name": "F6",
+  "source": "https://www.openstreetmap.org/way/229369955",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "4.0",
+  "lidarRoofAboveFloor": 3.64,
+  "registrationShiftM": [
+   1.0,
+   -0.5
+  ],
+  "discrepancy": "OSM says F1 twice; college map 05/25 labels the southern one F6"
+ },
+ {
+  "id": "way/229369956",
+  "name": "Building F5",
+  "source": "https://www.openstreetmap.org/way/229369956",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": null,
+  "lidarRoofAboveFloor": 3.57,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229369957",
+  "name": "Child Development Center",
+  "source": "https://www.openstreetmap.org/way/229369957",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.2",
+  "lidarRoofAboveFloor": 5.15,
+  "registrationShiftM": [
+   0.0,
+   1.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229369958",
+  "name": "Building L5",
+  "source": "https://www.openstreetmap.org/way/229369958",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "4.0",
+  "lidarRoofAboveFloor": 3.53,
+  "registrationShiftM": [
+   1.0,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229369959",
+  "name": "Building F4",
+  "source": "https://www.openstreetmap.org/way/229369959",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.2",
+  "lidarRoofAboveFloor": 3.62,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229369960",
+  "name": "Building F2",
+  "source": "https://www.openstreetmap.org/way/229369960",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "4.9",
+  "lidarRoofAboveFloor": 3.67,
+  "registrationShiftM": [
+   1.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/229369961",
+  "name": "Building L4",
+  "source": "https://www.openstreetmap.org/way/229369961",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "6.4",
+  "lidarRoofAboveFloor": 5.04,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/239842335",
+  "name": "Building S8",
+  "source": "https://www.openstreetmap.org/way/239842335",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.5",
+  "lidarRoofAboveFloor": 5.14,
+  "registrationShiftM": [
+   1.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/239842571",
+  "name": "Building S9",
+  "source": "https://www.openstreetmap.org/way/239842571",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "6.4",
+  "lidarRoofAboveFloor": 3.41,
+  "registrationShiftM": [
+   0.0,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/239842572",
+  "name": "Visual & Performing Arts Center",
+  "source": "https://www.openstreetmap.org/way/239842572",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "3.0",
+  "lidarRoofAboveFloor": 11.71,
+  "registrationShiftM": [
+   0.0,
+   0.0
+  ],
+  "discrepancy": "OSM height 3.0 rejected; lidar used"
+ },
+ {
+  "id": "way/260681375",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/260681375",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "4.3",
+  "lidarRoofAboveFloor": 4.06,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/260684078",
+  "name": "California History Center (Trianon)",
+  "source": "https://www.openstreetmap.org/way/260684078",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.5",
+  "lidarRoofAboveFloor": 5.23,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/260684079",
+  "name": "Grounds & Custodial Warehouse",
+  "source": "https://www.openstreetmap.org/way/260684079",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "5.2",
+  "lidarRoofAboveFloor": 4.69,
+  "registrationShiftM": [
+   1.5,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/342722409",
+  "name": "Media & Learning Center",
+  "source": "https://www.openstreetmap.org/way/342722409",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": null,
+  "lidarRoofAboveFloor": 14.72,
+  "registrationShiftM": [
+   1.0,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797303",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797303",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "4.6",
+  "lidarRoofAboveFloor": 3.56,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797304",
+  "name": "Building S2",
+  "source": "https://www.openstreetmap.org/way/377797304",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "11.6",
+  "lidarRoofAboveFloor": 3.41,
+  "registrationShiftM": [
+   -1.0,
+   0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797307",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797307",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "0.3",
+  "lidarRoofAboveFloor": 3.39,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797308",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797308",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "4.0",
+  "lidarRoofAboveFloor": 3.68,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797309",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797309",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "0.6",
+  "lidarRoofAboveFloor": 3.52,
+  "registrationShiftM": [
+   0.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797310",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797310",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "4.9",
+  "lidarRoofAboveFloor": 3.31,
+  "registrationShiftM": [
+   1.0,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797311",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797311",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "3.4",
+  "lidarRoofAboveFloor": 2.95,
+  "registrationShiftM": [
+   0.5,
+   0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797312",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797312",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "12.2",
+  "lidarRoofAboveFloor": 2.58,
+  "registrationShiftM": [
+   0.0,
+   0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797314",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797314",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "4.0",
+  "lidarRoofAboveFloor": 2.72,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797316",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797316",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "1.2",
+  "lidarRoofAboveFloor": 2.69,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797317",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797317",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "0.0",
+  "lidarRoofAboveFloor": 3.6,
+  "registrationShiftM": [
+   0.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797318",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797318",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "1.5",
+  "lidarRoofAboveFloor": 3.72,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797319",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797319",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "1.2",
+  "lidarRoofAboveFloor": 2.73,
+  "registrationShiftM": [
+   0.5,
+   -1.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797320",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797320",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "4.0",
+  "lidarRoofAboveFloor": 3.87,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797321",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797321",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "1.8",
+  "lidarRoofAboveFloor": 2.49,
+  "registrationShiftM": [
+   1.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797322",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797322",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "1.2",
+  "lidarRoofAboveFloor": 2.79,
+  "registrationShiftM": [
+   0.5,
+   -2.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/377797323",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/377797323",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": "4.6",
+  "lidarRoofAboveFloor": 2.72,
+  "registrationShiftM": [
+   0.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/396262849",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/396262849",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": null,
+  "lidarRoofAboveFloor": 3.46,
+  "registrationShiftM": [
+   2.0,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/396262850",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/396262850",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": null,
+  "lidarRoofAboveFloor": 3.43,
+  "registrationShiftM": [
+   1.5,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/396262852",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/396262852",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": null,
+  "lidarRoofAboveFloor": 3.87,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/396262854",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/396262854",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": null,
+  "lidarRoofAboveFloor": 3.37,
+  "registrationShiftM": [
+   0.5,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/396262856",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/396262856",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": null,
+  "lidarRoofAboveFloor": 5.89,
+  "registrationShiftM": [
+   1.0,
+   2.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/516251749",
+  "name": "Building A9",
+  "source": "https://www.openstreetmap.org/way/516251749",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "source-supported",
+   "height": "estimated",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": null,
+  "lidarRoofAboveFloor": 4.0,
+  "registrationShiftM": [
+   0.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/916897949",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/916897949",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "source-supported",
+   "height": "estimated",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": null,
+  "lidarRoofAboveFloor": 4.0,
+  "registrationShiftM": [
+   0.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/916897950",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/916897950",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "source-supported",
+   "height": "estimated",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": null,
+  "lidarRoofAboveFloor": 4.0,
+  "registrationShiftM": [
+   0.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/916897951",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/916897951",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "source-supported",
+   "height": "estimated",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": null,
+  "lidarRoofAboveFloor": 4.0,
+  "registrationShiftM": [
+   0.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/916897952",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/916897952",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": null,
+  "lidarRoofAboveFloor": 10.48,
+  "registrationShiftM": [
+   0.0,
+   0.0
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/1010482319",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/1010482319",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": null,
+  "lidarRoofAboveFloor": 5.21,
+  "registrationShiftM": [
+   1.0,
+   -0.5
+  ],
+  "discrepancy": null
+ },
+ {
+  "id": "way/1010482331",
+  "name": "",
+  "source": "https://www.openstreetmap.org/way/1010482331",
+  "retrieved": "2026-12-13",
+  "confidence": {
+   "position": "measured",
+   "height": "measured",
+   "appearance": "estimated",
+   "entrance": "estimated"
+  },
+  "osmHeight": null,
+  "lidarRoofAboveFloor": 3.88,
+  "registrationShiftM": [
+   0.5,
+   0.0
+  ],
+  "discrepancy": null
+ }
+]

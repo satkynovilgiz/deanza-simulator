@@ -1,0 +1,5 @@
+way/516251749 Building A9: lidar coverage 0.04; geometry from OSM only
+way/916897949 unnamed: lidar coverage 0.00; geometry from OSM only
+way/916897950 unnamed: lidar coverage 0.00; geometry from OSM only
+way/916897951 unnamed: lidar coverage 0.00; geometry from OSM only
+1 path edges crossing building footprints removed from navigation
