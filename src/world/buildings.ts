@@ -194,10 +194,16 @@ export class CampusBuilder {
     const ring: P2[] = ([[x0, 0], [x1, 0], [x1, D], [x0, D]] as P2[]).map((p) => { const q = f.w(p[0], p[1], 0); return [q[0], -q[2]]; });
     ring.forEach((p, i) => { const q = ring[(i + 1) % 4], L = Math.hypot(q[0] - p[0], q[1] - p[1]), g = Frame.edge(this.m, p, q), n = Math.max(1, Math.round(L / 5)); g.quad('stucco', [0, 0, b.floor - 0.4], [L, 0, b.floor - 0.4], [L, 0, E + 0.1], [0, 0, E + 0.1], 0xfff6e8, undefined, [0.78, 0.78, 1, 1]); this.box(g, 0, L, 0, 0.4, b.floor - 1, E); for (let k = 0; k < n; k++) { const c = ((k + 0.5) * L) / n; if (k === Math.floor(n / 2)) this.glazing(g, c - 0.9, c + 0.9, 0, b.floor, b.floor + 2.5, { cols: 2, transom: b.floor + 2.1, door: true }); else this.glazing(g, c - 0.75, c + 0.75, 0, b.floor + 0.95, b.floor + 2.5, { cols: 2 }); } });
   }
+  /** Solar field and curved east block of the Media & Learning Center, extents read from the aerial; the curve's rise is estimated. */
+  mlcRoof(b: Building) {
+    const z = b.top; this.panels([[-219, 45.5], [-143, 45.5], [-143, 68.5], [-219, 68.5]], z + 0.5, 0, 0, 4.1, 2);
+    const o: P2[] = Array.from({ length: 13 }, (_, i): P2 => { const q = -Math.PI / 2 + (Math.PI * i) / 12; return [-141 + 9.5 * Math.cos(q), 58 + 14 * Math.sin(q)]; }), f = (p: P2, y: number): V3 => [p[0], y, -p[1]];
+    o.forEach((p, i) => { const q = o[(i + 1) % o.length]; this.m.poly('plain', [f(p, z - 0.2), f(q, z - 0.2), f(q, z + 2.4), f(p, z + 2.4)], 0xa8402f); }); this.flat(o, [], z + 2.4, 'plain', 0xe4e6e8);
+  }
   add(b: Building) {
     const r = rng(hash(b.id)); if (b.style === 'canopy') return this.canopy(b); this.slab(b); if (b.style === 'garage') return this.garage(b); if (b.roof === 'hip') return this.hip(b);
     const P = b.parapet ?? b.top + 0.35, white = b.landmark || /PE|LCW|RSS/.test(b.ref + (b.aliases[0] ?? '').toUpperCase()), wc = b.style === 'modern' ? [0xe9e4da, 0xd8d2c6][hash(b.id) % 2] : b.style === 'trianon' ? 0xffffff : 0xffffff;
-    this.core(b, P, white ? 0xd6d3cc : 0x8d8c86, 'stucco', wc); for (const k of b.modules) this.arcade(b, k, r);
+    const mlc = b.ref === 'MLC'; this.core(b, P, b.name === 'Planetarium' ? 0xe4e3de : roofColour(b.id, white ? 0xd6d3cc : 0x8d8c86), 'stucco', mlc ? 0xe9eaea : b.ref === 'VPAC' ? 0xcf8f68 : wc); if (b.name === 'Planetarium') this.dome(1, -149, 8.7, 4.4, P - 0.1, 0x3fb2d6); if (mlc) this.mlcRoof(b); for (const k of b.modules) this.arcade(b, k, r);
     // walls with no arcade in front
     const near = (p: P2) => b.modules.some((k) => { const L = Math.hypot(k.b[0] - k.a[0], k.b[1] - k.a[1]), ux = (k.b[0] - k.a[0]) / L, uy = (k.b[1] - k.a[1]) / L, x = (p[0] - k.a[0]) * ux + (p[1] - k.a[1]) * uy, y = -(p[0] - k.a[0]) * uy + (p[1] - k.a[1]) * ux; return x > -0.5 && x < L + 0.5 && y > -0.5 && y < k.d + 0.6; });
     for (const raw of b.cores) { const poly = THREE.ShapeUtils.area(V2(raw)) > 0 ? raw : [...raw].reverse(); poly.forEach((p, i) => {
@@ -208,7 +214,8 @@ export class CampusBuilder {
         if (door) { this.glazing(f, c - 0.9, c + 0.9, 0, z, t, { cols: 2, transom: z + 2.12, door: true }); const o = f.w(c, -1.2, 0); this.doors.push({ id: b.id, pos: [o[0], -o[2]] }); }
         else if (b.style === 'modern') this.glazing(f, c - bay * 0.38, c + bay * 0.38, 0, z + 0.9, z + 2.9, {}); else if (r() < 0.6) this.glazing(f, c - 0.9, c + 0.9, 0, z + 1.05, t, {});
       }
-      if (b.style === 'modern') for (let k = 0; k <= n; k++) f.box('stucco', k * bay - 0.22, k * bay + 0.22, -0.22, 0, b.floor - 0.4, P - 0.2, wc);
+      if (mlc) for (let k = 0; k < n; k++) { const c = (k + 0.5) * bay; for (let l = 0; l < lv; l++) { const z = b.floor + (l * H) / lv; f.quad('plain', [c - bay * 0.38, -0.04, z + 2.95], [c + bay * 0.38, -0.04, z + 2.95], [c + bay * 0.38, -0.04, Math.min(P - 0.25, z + H / lv + 0.85)], [c - bay * 0.38, -0.04, Math.min(P - 0.25, z + H / lv + 0.85)], k % 3 === 2 ? 0xd7d9da : 0xa8402f); } }
+      if (b.style === 'modern') for (let k = 0; k <= n; k++) f.box('stucco', k * bay - 0.22, k * bay + 0.22, -0.22, 0, b.floor - 0.4, P - 0.2, mlc ? 0xf0f1f1 : wc);
     }); }
     // building code plaques (text from the college map; exact mounting position estimated)
     const ref = b.ref || b.aliases[0]?.toUpperCase(); if (ref && !b.landmark) for (const k of b.modules.slice(0, 4)) { const f = Frame.edge(this.m, k.a, k.b); this.signs.push({ text: /^F1$/.test(ref) && b.name === 'F6' ? 'F6' : ref, pos: f.w(0.19, -0.26, b.floor + 2.75), yaw: Math.atan2(f.uy, f.ux), h: 0.42, kind: 'plaque' }); }
