@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { Frame, Mesher } from './mesher';
-import { hash, rng, type Building, type P2 } from './data';
+import { hash, pointInPoly, rng, type Building, type P2 } from './data';
+import roofs from '../../data/overrides/roofs.json';
+
+/** roof colour measured from the NAIP aerial (tools/build_context.py) */
+const ROOF: Record<string, string> = roofs, roofColour = (id: string, fallback: number) => (ROOF[id] ? parseInt(ROOF[id].slice(1), 16) : fallback);
 
 /** Static collision shapes, independent of render detail. World axes; yaw about +Y. */
 export type Collider = { t: 'box'; x: number; y: number; z: number; hx: number; hy: number; hz: number; yaw: number } | { t: 'tri'; v: number[]; i: number[] };
@@ -165,10 +169,10 @@ export class CampusBuilder {
   hip(b: Building) {
     let bi = 0, bl = 0; b.outline.forEach((p, i) => { const q = b.outline[(i + 1) % b.outline.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > bl) { bl = l; bi = i; } });
     const f0 = Frame.edge(this.m, b.outline[bi], b.outline[(bi + 1) % b.outline.length]), loc = b.outline.map((p) => { const dx = p[0] - f0.o[0], dy = p[1] - f0.o[1]; return [dx * f0.ux + dy * f0.uy, -dx * f0.uy + dy * f0.ux]; });
-    const x0 = Math.min(...loc.map((p) => p[0])), x1 = Math.max(...loc.map((p) => p[0])), y1 = Math.max(...loc.map((p) => p[1])), f = new Frame(this.m, f0.o, f0.ux, f0.uy), E = b.eave!, R = b.ridge!, o = 0.5, D = y1, h = D / 2, uv = (a: number, c: number): [number, number] => [a / 2.4, c / 2.4], sl = Math.hypot(h + o, R - E);
+    const x0 = Math.min(...loc.map((p) => p[0])), x1 = Math.max(...loc.map((p) => p[0])), y1 = Math.max(...loc.map((p) => p[1])), f = new Frame(this.m, f0.o, f0.ux, f0.uy), metal = b.name === 'Grounds & Custodial Warehouse', skin = metal ? 'plain' as const : 'tile' as const, rc = metal ? roofColour(b.id, 0xcecfcd) : 0xe2cfc0, E = b.eave!, R = b.ridge!, o = 0.5, D = y1, h = D / 2, uv = (a: number, c: number): [number, number] => [a / 2.4, c / 2.4], sl = Math.hypot(h + o, R - E);
     const A: V3 = [x0 - o, -o, E], B: V3 = [x1 + o, -o, E], C: V3 = [x1 + o, D + o, E], G: V3 = [x0 - o, D + o, E], r0: V3 = [x0 + h, h, R], r1: V3 = [x1 - h, h, R];
-    f.quad('tile', A, B, r1, r0, 0xe2cfc0, [uv(A[0], 0), uv(B[0], 0), uv(r1[0], sl), uv(r0[0], sl)]); f.quad('tile', C, G, r0, r1, 0xe2cfc0, [uv(-C[0], 0), uv(-G[0], 0), uv(-r0[0], sl), uv(-r1[0], sl)]);
-    this.m.poly('tile', [f.w(...B), f.w(...C), f.w(...r1)], 0xe2cfc0, [uv(-o, 0), uv(D + o, 0), uv(h, sl)]); this.m.poly('tile', [f.w(...G), f.w(...A), f.w(...r0)], 0xe2cfc0, [uv(-D - o, 0), uv(o, 0), uv(-h, sl)]); f.quad('plain', G, C, B, A, 0x6a4a38);
+    f.quad(skin, A, B, r1, r0, rc, [uv(A[0], 0), uv(B[0], 0), uv(r1[0], sl), uv(r0[0], sl)]); f.quad(skin, C, G, r0, r1, rc, [uv(-C[0], 0), uv(-G[0], 0), uv(-r0[0], sl), uv(-r1[0], sl)]);
+    this.m.poly(skin, [f.w(...B), f.w(...C), f.w(...r1)], rc, [uv(-o, 0), uv(D + o, 0), uv(h, sl)]); this.m.poly(skin, [f.w(...G), f.w(...A), f.w(...r0)], rc, [uv(-D - o, 0), uv(o, 0), uv(-h, sl)]); f.quad('plain', G, C, B, A, 0x6a4a38);
     const ring: P2[] = ([[x0, 0], [x1, 0], [x1, D], [x0, D]] as P2[]).map((p) => { const q = f.w(p[0], p[1], 0); return [q[0], -q[2]]; });
     ring.forEach((p, i) => { const q = ring[(i + 1) % 4], L = Math.hypot(q[0] - p[0], q[1] - p[1]), g = Frame.edge(this.m, p, q), n = Math.max(1, Math.round(L / 5)); g.quad('stucco', [0, 0, b.floor - 0.4], [L, 0, b.floor - 0.4], [L, 0, E + 0.1], [0, 0, E + 0.1], 0xfff6e8, undefined, [0.78, 0.78, 1, 1]); this.box(g, 0, L, 0, 0.4, b.floor - 1, E); for (let k = 0; k < n; k++) { const c = ((k + 0.5) * L) / n; if (k === Math.floor(n / 2)) this.glazing(g, c - 0.9, c + 0.9, 0, b.floor, b.floor + 2.5, { cols: 2, transom: b.floor + 2.1, door: true }); else this.glazing(g, c - 0.75, c + 0.75, 0, b.floor + 0.95, b.floor + 2.5, { cols: 2 }); } });
   }
