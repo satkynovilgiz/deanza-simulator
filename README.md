@@ -1,6 +1,8 @@
 # De Anza Simulator
 
-Walk and cycle around a 3D model of De Anza College in the browser. The layout comes from OpenStreetMap and a 2020 lidar survey. Independent student project, unofficial.
+An interactive 3D map of De Anza College in the browser. Orbit the whole campus, click or search for a building, get walking directions, then drop to the ground and walk or cycle there. The layout comes from OpenStreetMap and a 2020 lidar survey. Independent student project, unofficial.
+
+![Campus from the air](docs/screenshots/map-opening.png)
 
 ## Run
 ```
@@ -9,7 +11,21 @@ npm run dev        # http://localhost:5173
 ```
 Production build: `npm run build`, then `npm run preview` (http://localhost:4173).
 
-## Controls
+## Map
+| | |
+|---|---|
+| Drag | move the map |
+| Wheel, pinch | zoom towards the pointer |
+| Right-drag, two-finger twist | rotate and tilt |
+| Click a building | details, directions, Walk here |
+| / | search |
+| N | face north |
+| M | switch between map and walking |
+| Arrows or WASD, Q/E, +/− | move, turn, zoom |
+
+Add a building to the address to link to it, for example `#Library`. Without WebGL a flat 2D map opens instead, with the same search and routes; `?2d` forces it.
+
+## Walking
 | | |
 |---|---|
 | WASD / arrows | move |
@@ -18,7 +34,7 @@ Production build: `npm run build`, then `npm run preview` (http://localhost:4173
 | Space | jump (brake on the bike) |
 | B | get on or off the bike |
 | E / G | interact / wave |
-| M | map and search |
+| M | back to the map |
 | V | first or third person |
 | R | back to last safe position |
 | Esc | pause and settings |
@@ -31,7 +47,9 @@ Touch: left pad moves, dragging elsewhere looks. Cycling is a game mechanic, not
 npm run typecheck
 npm run lint
 npm test                 # geography, routing, physics
-npm run test:browser     # needs npm run build and npm run preview; uses installed Chrome
+npm run test:map         # map, search, directions, phone, 2D fallback
+npm run test:browser     # walking, bike, touch
+# both browser tests need npm run build and npm run preview, and use installed Chrome
 ```
 
 ## Rebuild the map
@@ -39,9 +57,10 @@ Needs Python 3 with numpy, shapely, pyproj, laspy and pillow in `.venv`.
 1. Refresh `data/raw/osm_campus.json` by running `data/raw/campus.overpassql` on an Overpass server.
 2. `npm run map:import` fetches the lidar (large; only needed once).
 3. `npm run map:build` writes `public/world/` and `docs/feature-inventory.json`.
-4. `npm run map:validate`
+4. `npm run map:context` downloads the surrounding aerial, elevation and buildings, writes `public/context/` and measures roof colours.
+5. `npm run map:validate`
 
 Hand corrections live in `data/overrides/overrides.json`, keyed by OSM id. Imports never change that file.
 
 ## Coverage and accuracy
-All 91 mapped buildings, 1,705 surveyed trees, paths and terrain are in place. Only the main quad (Library, Campus Center, Administration, fountain) was modelled against photos. Elsewhere, positions and heights are mostly measured but **doors, windows and colours are estimated**. Interiors are not modelled. Details: `docs/sources.md`, `docs/landmarks/`, `CREDITS.md`.
+All 91 mapped buildings, 1,705 surveyed trees, paths and terrain are in place. Only the main quad (Library, Campus Center, Administration, fountain) was modelled against photos. Elsewhere, positions and heights are mostly measured and roof colours come from an aerial photo, but **doors, windows and wall colours are estimated**. Parked cars, stall lines and the trees outside the campus are illustrative. Interiors are not modelled. Details: `docs/sources.md`, `docs/landmarks/`, `CREDITS.md`.
