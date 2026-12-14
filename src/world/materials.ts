@@ -21,6 +21,7 @@ export function buildingMaterials(t: Tex): Record<Mat, THREE.MeshStandardMateria
     glass: new THREE.MeshStandardMaterial({ color: 0x27302f, roughness: 0.07, metalness: 0.25, envMapIntensity: 1.1 }),
     slats: new THREE.MeshStandardMaterial({ color: new THREE.Color(1.9, 1.85, 1.8), map: t.slats, roughness: 0.85, vertexColors: true }),
     concrete: new THREE.MeshStandardMaterial({ map: rep(t.concrete, 1 / 3), roughness: 0.95, vertexColors: true }),
+    panel: new THREE.MeshStandardMaterial({ color: 0x1c2f4d, roughness: 0.22, metalness: 0.35, envMapIntensity: 0.9 }),
   };
 }
 export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: Manifest) {

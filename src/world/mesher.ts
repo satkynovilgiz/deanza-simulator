@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-export type Mat = 'stucco' | 'tile' | 'plain' | 'glass' | 'slats' | 'concrete';
+export type Mat = 'stucco' | 'tile' | 'plain' | 'glass' | 'slats' | 'concrete' | 'panel';
 type V3 = [number, number, number];
 class Buf { p: number[] = []; n: number[] = []; u: number[] = []; c: number[] = []; i: number[] = []; }
 /** Collects world-space geometry per material and spatial cell, then merges to a few draw calls. */
@@ -34,7 +34,7 @@ export class Mesher {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3)); geo.setIndex(b.i);
-      const name = k.split('|')[0] as Mat, me = new THREE.Mesh(geo, mats[name]); me.castShadow = name !== 'glass' && name !== 'slats'; me.receiveShadow = true; me.matrixAutoUpdate = false; me.name = k; g.add(me);
+      const name = k.split('|')[0] as Mat, me = new THREE.Mesh(geo, mats[name]); me.castShadow = name !== 'glass' && name !== 'slats' && name !== 'panel'; me.receiveShadow = true; me.matrixAutoUpdate = false; me.name = k; g.add(me);
     }
     this.bufs.clear(); return g;
   }
