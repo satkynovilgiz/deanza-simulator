@@ -1,0 +1,62 @@
+import type { Navigator, Place } from '../nav';
+import { BROWSE, infoFor, KINDS, kindOf, ofKind, SOURCE, type Kind } from '../places';
+const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
+const el = <K extends keyof HTMLElementTagNameMap>(t: K, cls = '', text = '') => { const e = document.createElement(t); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+
+export interface RouteInfo { metres: number; steps: boolean; stepFreeKnown: boolean }
+/** What the panel needs from whichever map is on screen. The 3D map and the 2D fallback both provide it. */
+export interface MapHost {
+  select(p: Place | null, fly: boolean): void;
+  /** lights up results; `frame` also brings all of them into view */
+  matches(ids: string[], frame: boolean): void;
+  hover(id: string | null): void;
+  directions(p: Place, avoidSteps: boolean): RouteInfo | string;
+  clearRoute(): void;
+  walk: ((p: Place | null) => void) | null;
+  /** where routes start, in words */
+  from: string;
+}
+
+/** Search box, results and place card: one set of controls shared by the 3D map and the 2D fallback. */
+export class Explorer {
+  private q = $<HTMLInputElement>('#q'); private list = $<HTMLUListElement>('#results'); private card = $('#place'); private clearB = $<HTMLButtonElement>('#qclear'); private items: { p: Place; note: string }[] = []; private i = -1; private kind: Kind | null = null; private chips = new Map<Kind, HTMLButtonElement>(); private avoid = false; selected: Place | null = null;
+  constructor(private nav: Navigator, private host: MapHost) {
+    const row = $('#chips'); for (const b of BROWSE) { const c = el('button', `chip k-${b.kind}`, b.label); c.type = 'button'; c.setAttribute('aria-pressed', 'false'); c.onclick = () => this.browse(this.kind === b.kind ? null : b.kind); row.append(c); this.chips.set(b.kind, c); }
+    this.q.addEventListener('input', () => { this.setKind(null); this.run(); }); this.q.addEventListener('focus', () => { if (this.q.value.trim()) this.run(); });
+    this.q.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!this.items.length) return; this.mark((this.i + (e.key === 'ArrowDown' ? 1 : -1) + this.items.length) % this.items.length); }
+      else if (e.key === 'Enter') { e.preventDefault(); const r = this.items[Math.max(0, this.i)]; if (r) this.choose(r.p, r.note); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.reset(); this.q.blur(); }
+    });
+    this.clearB.onclick = () => { this.reset(); this.q.focus(); }; this.show(null);
+  }
+  focus() { this.q.focus(); this.q.select(); }
+  private setKind(k: Kind | null) { this.kind = k; this.chips.forEach((c, x) => c.setAttribute('aria-pressed', String(x === k))); }
+  private browse(k: Kind | null) { this.q.value = ''; this.choose(null); this.setKind(k); this.render(k ? ofKind(this.nav, k).map((p) => ({ p, note: '' })) : [], true); }
+  private run() { const t = this.q.value.trim(); this.render(t ? this.nav.search(t).map((r) => ({ p: r.place, note: r.note })) : []); if (t && !this.items.length) { this.list.append(el('li', 'none', 'No mapped place matches that. Try a building name or code.')); this.list.hidden = false; } }
+  private render(items: { p: Place; note: string }[], frame = false) {
+    this.items = items; this.i = -1; this.q.removeAttribute('aria-activedescendant'); this.list.replaceChildren(...items.map(({ p, note }, i) => {
+      const li = el('li'), b = el('button', `k-${p.b ? kindOf(p.b) : 'other'}`), t = el('span', 't', p.name); li.id = `r${i}`; li.role = 'option'; li.setAttribute('aria-selected', 'false'); b.type = 'button'; b.tabIndex = -1; b.append(el('i'), t, el('small', '', note || (p.b ? KINDS[kindOf(p.b)] : p.sub))); b.onclick = () => this.choose(p, note); b.onpointerenter = () => this.host.hover(p.id); b.onpointerleave = () => this.host.hover(null); li.append(b); return li;
+    })); this.list.hidden = !items.length; this.q.setAttribute('aria-expanded', String(!!items.length)); this.clearB.hidden = !this.q.value && !this.kind && !this.selected; document.body.classList.toggle('listing', !!items.length); this.host.matches(items.map((x) => x.p.id), frame);
+  }
+  private mark(i: number) { this.i = i; [...this.list.children].forEach((c, k) => { c.setAttribute('aria-selected', String(k === i)); if (k === i) c.scrollIntoView({ block: 'nearest' }); }); this.q.setAttribute('aria-activedescendant', `r${i}`); this.host.hover(this.items[i].p.id); }
+  reset() { this.q.value = ''; this.setKind(null); this.render([]); this.choose(null); this.clearB.hidden = true; }
+  /** selects a place from a search, a click in the map, or a link */
+  choose(p: Place | null, note = '', fly = true) {
+    const was = this.selected; this.selected = p; if (p) { this.q.value = p.name; this.setKind(null); this.render([]); this.q.blur(); } else if (was && this.q.value === was.name) this.q.value = '';
+    if (!p && !was) return; this.host.hover(null); this.host.clearRoute(); this.show(p, note); this.clearB.hidden = !this.q.value; this.host.select(p, fly);
+  }
+  private show(p: Place | null, note = '') {
+    const c = this.card; document.body.classList.toggle('placed', !!p); c.hidden = !p; if (!p) { c.replaceChildren(); return; } const b = p.b!, f = infoFor(b), head = el('header'), x = el('button', 'x'); x.type = 'button'; x.setAttribute('aria-label', 'Close place'); x.textContent = '×'; x.onclick = () => this.choose(null);
+    const h = el('h2', '', p.name), sub = el('p', `sub k-${f.kind}`); sub.append(el('i'), KINDS[f.kind] + (b.ref && !p.name.includes(b.ref) ? ` · ${b.ref}` : '')); head.append(h, x); c.replaceChildren(head, sub); if (note) c.append(el('p', 'note', note));
+    const acts = el('div', 'acts'), dir = el('button', 'primary', 'Directions'); dir.type = 'button'; const out = el('div', 'route'); out.setAttribute('role', 'status'); acts.append(dir); if (this.host.walk) { const w = el('button', '', 'Walk here'); w.type = 'button'; w.id = 'walkhere'; w.onclick = () => this.host.walk!(p); acts.append(w); }
+    const route = () => {
+      const r = this.host.directions(p, this.avoid), label = el('label', 'check'), box = el('input'); box.type = 'checkbox'; box.checked = this.avoid; box.onchange = () => { this.avoid = box.checked; route(); }; label.append(box, 'Avoid mapped steps'); out.replaceChildren();
+      if (typeof r === 'string') out.append(el('p', '', r)); else { out.append(el('strong', '', `${Math.max(1, Math.round(r.metres / 84))} min walk · ${Math.round(r.metres)} m`)); out.append(el('p', '', this.nav.verified(p) ? `From ${this.host.from} to a documented entrance.` : `From ${this.host.from} to the nearest mapped path. The entrance is not verified.`)); if (r.steps) out.append(el('p', '', 'This route uses mapped steps.')); }
+      out.append(label, el('p', 'fine', 'Step-free access is not verified.')); if (this.host.walk) { const s = el('button', 'primary', 'Start walking'); s.type = 'button'; s.id = 'startroute'; s.onclick = () => this.host.walk!(null); out.append(s); }
+    }; dir.onclick = route; c.append(acts, out);
+    if (f.services.length) { const ul = el('ul', 'svc'); f.services.forEach((s) => ul.append(el('li', '', s))); c.append(el('h3', '', 'On the college map'), ul); }
+    const dl = el('dl'), row = (a: string, v: string) => { dl.append(el('dt', '', a), el('dd', '', v)); }; row('Height', f.heightMeasured ? `${f.heightM.toFixed(1)} m, measured by lidar in 2020` : `About ${f.heightM.toFixed(0)} m, estimated`); row('Footprint', `${Math.round(f.areaM2 / 10) * 10} m²`); row('Exterior', f.exterior); c.append(dl);
+    c.append(el('p', 'fine', `${f.services.length ? `Services: ${SOURCE}. ` : ''}Hours and room locations are not included.`)); c.scrollTop = 0;
+  }
+}
