@@ -1,0 +1,196 @@
+import * as THREE from 'three';
+import { Frame, Mesher } from './mesher';
+import { hash, rng, type Building, type P2 } from './data';
+
+/** Static collision shapes, independent of render detail. World axes; yaw about +Y. */
+export type Collider = { t: 'box'; x: number; y: number; z: number; hx: number; hy: number; hz: number; yaw: number } | { t: 'tri'; v: number[]; i: number[] };
+export interface Sign { text: string; pos: [number, number, number]; yaw: number; h: number; kind: 'letters' | 'plaque' }
+
+const WOOD = 0x4a2a20, DARK = 0x2b211c, FRAME = 0x2a2320, CAP = 0x3a302a, GREY = 0x9a9a96;
+const V2 = (l: P2[]) => l.map((p) => new THREE.Vector2(...p));
+
+export class CampusBuilder {
+  m = new Mesher(); colliders: Collider[] = []; signs: Sign[] = []; doors: { id: string; pos: [number, number] }[] = [];
+
+  box(f: Frame, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) {
+    const c = f.w((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    this.colliders.push({ t: 'box', x: c[0], y: c[1], z: c[2], hx: Math.abs(x1 - x0) / 2, hy: (z1 - z0) / 2, hz: Math.abs(y1 - y0) / 2, yaw: Math.atan2(f.uy, f.ux) });
+  }
+  flat(poly: P2[], holes: P2[][], z: number, mat: 'stucco' | 'plain' | 'concrete', col: number) {
+    const all = [...poly, ...holes.flat()], tr = THREE.ShapeUtils.triangulateShape(V2(poly), holes.map(V2));
+    this.m.poly(mat, all.map((p) => [p[0], z, -p[1]]), col, undefined, undefined, tr.map((t) => { const [a, b, c] = t.map((i) => all[i]); return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0 ? t : [t[0], t[2], t[1]]; }));
+    return { all, tr };
+  }
+  slab(b: Building) {
+    const { all, tr } = this.flat(b.outline, [], b.floor, 'concrete', 0xf4efe6), base = Math.min(b.low, b.floor) - 0.7, v: number[] = [], ix: number[] = [];
+    all.forEach((p) => v.push(p[0], b.floor, -p[1])); tr.forEach((t) => ix.push(...t));
+    b.outline.forEach((p, i) => {
+      const q = b.outline[(i + 1) % b.outline.length]; this.m.poly('concrete', [[p[0], base, -p[1]], [q[0], base, -q[1]], [q[0], b.floor, -q[1]], [p[0], b.floor, -p[1]]], 0xe6dfd2);
+      const s = v.length / 3; v.push(p[0], base, -p[1], q[0], base, -q[1], q[0], b.floor, -q[1], p[0], b.floor, -p[1]); ix.push(s, s + 1, s + 2, s, s + 2, s + 3);
+    });
+    this.colliders.push({ t: 'tri', v, i: ix });
+  }
+  /** glazed or solid infill standing just proud of the wall plane y, between x0..x1 and z0..z1 */
+  glazing(f: Frame, x0: number, x1: number, y: number, z0: number, z1: number, o: { cols?: number; transom?: number; door?: boolean; frame?: number } = {}) {
+    const t = 0.07, c = o.frame ?? FRAME, n = o.cols ?? Math.max(1, Math.round((x1 - x0) / 1.25));
+    f.quad('glass', [x0, y - 0.03, z0], [x1, y - 0.03, z0], [x1, y - 0.03, z1], [x0, y - 0.03, z1]);
+    for (let i = 0; i <= n; i++) { const x = x0 + ((x1 - x0) * i) / n; f.box('plain', x - t / 2, x + t / 2, y - 0.1, y, z0, z1, c); }
+    f.box('plain', x0, x1, y - 0.1, y, z1 - t, z1 + 0.04, c, { bottom: true }); f.box('plain', x0, x1, y - 0.12, y, z0, z0 + (o.door ? 0.12 : t), c);
+    if (o.transom) f.box('plain', x0, x1, y - 0.1, y, o.transom, o.transom + t, c, { bottom: true });
+    if (o.door) for (let i = 0; i < n; i++) { const x = x0 + ((x1 - x0) * (i + (i % 2 ? 0.12 : 0.88))) / n; f.box('plain', x - 0.02, x + 0.02, y - 0.16, y - 0.12, z0 + 0.8, z0 + 1.35, 0xb9b4a8); }
+  }
+  ribbed(f: Frame, x0: number, x1: number, y: number, z0: number, z1: number) {
+    f.quad('plain', [x0, y - 0.02, z0], [x1, y - 0.02, z0], [x1, y - 0.02, z1], [x0, y - 0.02, z1], 0xaaa698);
+    for (let x = x0 + 0.1; x < x1 - 0.05; x += 0.3) f.box('plain', x, x + 0.09, y - 0.08, y - 0.02, z0, z1, 0xbdb8aa, { top: false });
+  }
+  core(b: Building, P: number, roofCol: number, wall: 'stucco' | 'plain' = 'stucco', wc = 0xffffff) {
+    b.cores.forEach((poly, k) => {
+      const holes = b.coreHoles[k] ?? [], roof = Math.min(b.top, P - 0.15), rings = [poly, ...holes.map((h) => h)];
+      rings.forEach((r, ri) => {
+        const ccw = THREE.ShapeUtils.area(V2(r)) > 0 === (ri === 0) ? r : [...r].reverse();
+        ccw.forEach((p, i) => {
+          const q = ccw[(i + 1) % ccw.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.02) return;
+          const f = Frame.edge(this.m, p, q), mid = b.floor + 1.1;
+          f.quad(wall, [0, 0, b.floor - 0.3], [L, 0, b.floor - 0.3], [L, 0, mid], [0, 0, mid], wc, undefined, [0.74, 0.74, 1, 1]); f.quad(wall, [0, 0, mid], [L, 0, mid], [L, 0, P], [0, 0, P], wc);
+          f.quad(wall, [L, 0.25, roof], [0, 0.25, roof], [0, 0.25, P], [L, 0.25, P], wc); f.box('plain', -0.04, L + 0.04, -0.06, 0.3, P, P + 0.09, CAP, { bottom: true });
+          if (L > 0.3) this.box(f, 0, L, 0, Math.min(0.4, L), b.floor - 1, P);
+        });
+      });
+      this.flat(poly, holes, roof, 'plain', roofCol);
+    });
+    for (const u of b.units) { const f = new Frame(this.m, [u[0], u[1]], 1, 0); f.box('plain', -u[2] / 2, u[2] / 2, -u[3] / 2, u[3] / 2, b.top - 0.1, b.top + u[4], 0xb4b6b4); }
+  }
+  /** covered walkway with mission-tile lean-to roof, columns, timber slats and end walls */
+  arcade(b: Building, k: Building['modules'][0], r: () => number) {
+    const f = Frame.edge(this.m, k.a, k.b), L = Math.hypot(k.b[0] - k.a[0], k.b[1] - k.a[1]), d = k.d, z = b.floor, sl = (k.ridge - k.eave) / d, lib = b.landmark === 'library';
+    const east = f.uy > 0.95, north = f.ux < -0.95, front = lib && east && L > 20, tall = k.eave - z > 5, zt = (y: number) => k.eave + sl * y;
+    // tiles
+    const ov = 0.42, len = (y: number) => (Math.hypot(1, sl) * (y + ov)) / 2.4, n0 = 0.12;
+    f.quad('tile', [0, -ov, zt(-ov) + n0], [L, -ov, zt(-ov) + n0], [L, d, zt(d) + n0], [0, d, zt(d) + n0], 0xffffff, [[0, 0], [L / 2.4, 0], [L / 2.4, len(d)], [0, len(d)]]);
+    f.quad('plain', [L, -ov, zt(-ov)], [0, -ov, zt(-ov)], [0, d, zt(d)], [L, d, zt(d)], 0x5a3a2c); f.quad('plain', [0, -ov, zt(-ov) - 0.1], [L, -ov, zt(-ov) - 0.1], [L, -ov, zt(-ov) + 0.1], [0, -ov, zt(-ov) + 0.1], DARK);
+    for (let x = 0.15; x < L - 0.1; x += 0.3) { // barrel ends give the eave its scalloped edge
+      const y0 = -ov - 0.05, y1 = -ov + 0.28, R = 0.105, u: [number, number] = [0.06 + Math.floor(r() * 8) / 8, 0.1 + Math.floor(r() * 6) / 6], uv = [u, u, u, u] as [number, number][], a = [Math.PI, 2.2, 0.94, 0];
+      const pt = (q: number, y: number): [number, number, number] => [x + Math.cos(q) * R, y, zt(y) + n0 - 0.03 + Math.sin(q) * R * 1.15];
+      for (let i = 0; i < 3; i++) f.quad('tile', pt(a[i], y0), pt(a[i + 1], y0), pt(a[i + 1], y1), pt(a[i], y1), 0xe8dcd4, uv);
+      f.quad('plain', pt(a[0], y0), pt(a[3], y0), pt(a[2], y0), pt(a[1], y0), 0x5b2f22);
+    }
+    // end walls
+    const prof = (arch: boolean, flare: number): [number, number][] => {
+      const p: [number, number][] = [[-0.22 - flare, z - 0.4]];
+      if (arch) { const c = d / 2 + 0.05, w = Math.min(1.05, d / 2 - 0.62), s = z + 2.05; p.push([c - w, z - 0.4]); for (let i = 0; i <= 10; i++) { const q = Math.PI - (Math.PI * i) / 10; p.push([c + w * Math.cos(q), s + w * Math.sin(q)]); } p.push([c + w, z - 0.4]); }
+      p.push([d + 0.05, z - 0.4], [d + 0.05, k.ridge + 0.5], [-0.22, k.eave + 0.28]); if (flare) p.push([-0.22 - flare * 0.35, k.eave - 0.9]); return p;
+    };
+    const arch = d >= 2.9 && !lib && b.style === 'deanza';
+    for (const [x0, x1] of [[-0.02, 0.4], [L - 0.4, L + 0.02]]) {
+      f.profile('stucco', prof(arch, lib ? 0.55 : 0), x0, x1, 0xffffff);
+      if (arch) { const c = d / 2 + 0.05, w = Math.min(1.05, d / 2 - 0.62); this.box(f, x0, x1, -0.2, c - w, z - 0.5, z + 4); this.box(f, x0, x1, c + w, d, z - 0.5, z + 4); } else this.box(f, x0, x1, -0.4, d, z - 0.5, k.eave);
+    }
+    // columns, beam and slat screens
+    const n = Math.max(1, front ? 6 : Math.round(L / (tall ? 4.4 : 4.1))), bay = L / n, cw = 0.21, deanza = b.style === 'deanza', h = tall ? 1.15 : 0.8;
+    f.box('plain', 0.3, L - 0.3, 0.08, 0.34, k.eave - 0.22, k.eave - 0.02, WOOD, { bottom: true });
+    for (let i = 1; i < n; i++) { const x = i * bay; f.box('stucco', x - cw, x + cw, -0.04, 0.42, z - 0.3, k.eave - 0.05, 0xffffff, { ao: 0.82 }); this.box(f, x - cw, x + cw, -0.04, 0.42, z - 0.5, k.eave); }
+    if (deanza) for (let i = 0; i < n; i++) {
+      const x0 = i * bay + (i ? cw : 0.4), x1 = (i + 1) * bay - (i < n - 1 ? cw : 0.4), t = k.eave - 0.2, u = (x1 - x0) / 1.2, uv: [number, number][] = [[0, 0], [u, 0], [u, 1], [0, 1]];
+      f.quad('slats', [x0, 0.16, t - h], [x1, 0.16, t - h], [x1, 0.16, t], [x0, 0.16, t], 0xffffff, uv); f.quad('slats', [x1, 0.26, t - h], [x0, 0.26, t - h], [x0, 0.26, t], [x1, 0.26, t], 0x999999, uv); f.quad('plain', [x0, 0.26, t - h], [x1, 0.26, t - h], [x1, 0.16, t - h], [x0, 0.16, t - h], DARK);
+    }
+    // recessed wall behind the arcade
+    const top = Math.min(zt(d) - 0.35, k.eave - (deanza ? 0.15 : 0.1));
+    for (let i = 0; i < n; i++) {
+      const x0 = i * bay + 0.55, x1 = (i + 1) * bay - 0.55; if (x1 - x0 < 1) continue; const q = r();
+      if (front) {
+        if (i === 0 || i === 5) { this.ribbed(f, x0, x1, d, z + 0.02, z + 2.7); this.ribbed(f, x0, x1, d, z + 3.5, top); }
+        else { this.glazing(f, x0 - 0.1, x1 + 0.1, d, z, top, { cols: 3, transom: z + 2.45, door: i === 1 || i === 4 }); }
+        continue;
+      }
+      const glassy = b.landmark === 'campus-center' || b.landmark === 'administration' || lib;
+      if (n > 2 ? i === Math.floor(n / 2) : q > 0.5) { this.glazing(f, (x0 + x1) / 2 - 0.95, (x0 + x1) / 2 + 0.95, d, z, z + 2.75, { cols: 2, transom: z + 2.15, door: true }); const c = f.w((x0 + x1) / 2, -0.8, 0); this.doors.push({ id: b.id, pos: [c[0], -c[2]] }); }
+      else if (glassy || q < 0.62) this.glazing(f, x0, x1, d, z + (glassy ? 0.35 : 1.0), z + 2.75, {});
+      else if (q > 0.85) f.box('plain', x0 + 0.3, x0 + 1.3, d - 0.06, d, z, z + 2.15, 0x5a3327);
+      if (tall && !front) this.glazing(f, x0, x1, d, z + (k.eave - z > 8 ? 4.6 : 3.4), top, {});
+    }
+    if (front) { this.doors.push({ id: b.id, pos: [f.w(L / 2, -2, 0)[0], -f.w(L / 2, -2, 0)[2]] }); const c = f.w(L / 2, d - 0.06, (k.ridge + k.par) / 2 + 0.06); this.signs.push({ text: 'A. ROBERT DE HART LEARNING CENTER', pos: c, yaw: Math.atan2(f.uy, f.ux), h: 0.42, kind: 'letters' }); this.libraryPorch(b, f, L); }
+    if (b.landmark === 'administration' && north && L > 12 && d < 3) this.signs.push({ text: 'ADMINISTRATION', pos: f.w(L / 2, d - 0.06, (k.ridge + k.par) / 2 + 0.05), yaw: Math.atan2(f.uy, f.ux), h: 0.34, kind: 'letters' });
+    if (b.landmark === 'campus-center' && f.ux > 0.95 && L > 15) this.greenhouse(b, f, L, k);
+  }
+  /** Steps and landing from lidar: landing 3 m deep, 0.7 m above the plaza; five risers as in the reference photo. */
+  libraryPorch(b: Building, f: Frame, L: number) {
+    const z = b.floor, c = L / 2, w = 8.4, y0 = -2.6, run = 0.36, rise = 0.146;
+    f.box('concrete', c - 11.4, c + 11.4, y0, 0.05, z - 1.2, z + 0.0, 0xf0eadf);
+    for (let i = 0; i < 5; i++) f.box('concrete', c - w, c + w, y0 - run * (i + 1), y0 - run * i + 0.02, z - 1.4, z - rise * (i + 1) + 0.0, i % 2 ? 0xd9d2c6 : 0xe3dccf);
+    const A = f.w(c - w, y0, z), B = f.w(c + w, y0, z), C = f.w(c + w, y0 - run * 5, z - rise * 5), D = f.w(c - w, y0 - run * 5, z - rise * 5);
+    this.colliders.push({ t: 'tri', v: [...D, ...C, ...B, ...A], i: [0, 1, 2, 0, 2, 3] }); this.box(f, c - 11.4, c + 11.4, y0, 0.05, z - 1.2, z);
+    for (const s of [-1, 1]) {
+      const a = c + s * w, e = c + s * 11.4, x0 = Math.min(a, e), x1 = Math.max(a, e); f.box('stucco', x0, x1, y0 - 0.25, y0, z - 1.4, z + 0.55, 0xf6f0e6, { ao: 0.85 }); this.box(f, x0, x1, y0 - 0.25, y0, z - 1.4, z + 0.55);
+      const cx = a + s * 0.15; f.box('stucco', cx - 0.15, cx + 0.15, y0 - run * 5, y0, z - 1.4, z + 0.05, 0xf6f0e6); this.box(f, cx - 0.15, cx + 0.15, y0 - run * 5, y0, z - 1.4, z + 0.05);
+      for (const [q, h] of [[0.1, 0.95], [run * 5, 0.95 - rise * 4.2]]) f.box('plain', cx - 0.025, cx + 0.025, y0 - q - 0.05, y0 - q, z + 0.0 - (q > 1 ? 0.75 : 0), z + h, 0x1c1c1e);
+      f.quad('plain', [cx - 0.03, y0 - run * 5, z + 0.95 - rise * 4.2], [cx + 0.03, y0 - run * 5, z + 0.95 - rise * 4.2], [cx + 0.03, y0, z + 0.98], [cx - 0.03, y0, z + 0.98], 0x1c1c1e);
+    }
+  }
+  /** Sloped-glass dining extension on the south front, west part (2018 photo; aerial gives ~17 m x 5 m). */
+  greenhouse(b: Building, f: Frame, L: number, k: Building['modules'][0]) {
+    const z = b.floor, x0 = 4.2, n = 6, bay = Math.min(3.6, (L - 6) / n), x1 = x0 + bay * n, y = -4.6, lo = 2.35, hi = k.eave - z - 0.15;
+    f.box('concrete', x0, x1, y, 0, z - 0.8, z + 0.02, 0xe6dfd2);
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + i * bay, end = i === 0 || i === n, p: [number, number][] = [[y - 0.1, z - 0.4], [0.2, z - 0.4], [0.2, z + hi + 0.2], [y - 0.1, z + lo + 0.2]]; if (end) f.profile('stucco', p, x - 0.2, x + 0.2); else f.profile('stucco', [[y - 0.1, z - 0.4], [y + 0.35, z - 0.4], [y + 0.35, z + lo + 0.34], [y - 0.1, z + lo + 0.2]], x - 0.18, x + 0.18);
+      if (end) for (const [cy, hw, h] of [[-3.2, 0.42, 1.7], [-1.6, 0.48, 2.5]]) this.archWindow(f, x + (i ? 0.2 : -0.2), cy, hw, z + 0.7, z + h, i ? 1 : -1);
+      if (i < n) {
+        const a = x + 0.18, c = x + bay - 0.18; f.box('stucco', a, c, y, y + 0.2, z - 0.4, z + 0.85); this.glazing(f, a, c, y + 0.06, z + 0.85, z + lo - 0.35, { cols: 3 }); f.box('plain', a, c, y - 0.06, y + 0.15, z + lo - 0.35, z + lo + 0.05, WOOD, { bottom: true });
+        f.quad('glass', [x, y, z + lo + 0.1], [x + bay, y, z + lo + 0.1], [x + bay, 0, z + hi], [x, 0, z + hi]); for (let j = 0; j <= 3; j++) { const q = x + (bay * j) / 3; f.quad('plain', [q - 0.04, y - 0.1, z + lo + 0.13], [q + 0.04, y - 0.1, z + lo + 0.13], [q + 0.04, 0, z + hi + 0.05], [q - 0.04, 0, z + hi + 0.05], j % 3 ? 0x4d4a48 : 0x3a2a24); }
+        const t = 0.45; f.quad('plain', [x, y * (1 - t), z + lo + 0.12 + (hi - lo) * t], [x + bay, y * (1 - t), z + lo + 0.12 + (hi - lo) * t], [x + bay, 0, z + hi + 0.04], [x, 0, z + hi + 0.04], 0x55585c);
+      }
+    }
+    this.box(f, x0 - 0.2, x1 + 0.2, y - 0.1, 0.1, z - 1, z + 3); const s = f.w(1.1, -0.3, z + 2.9); this.signs.push({ text: 'CAMPUS CENTER', pos: s, yaw: Math.atan2(f.uy, f.ux), h: 0.6, kind: 'plaque' });
+  }
+  archWindow(f: Frame, x: number, yc: number, hw: number, z0: number, zs: number, dir: 1 | -1) {
+    const pts: [number, number][] = [[yc - hw, z0], [yc + hw, z0]]; for (let i = 0; i <= 8; i++) { const q = (Math.PI * i) / 8; pts.push([yc + hw * Math.cos(q), zs + hw * Math.sin(q)]); }
+    const mk = (s: number, o: number) => pts.map((p) => f.w(x + dir * o, yc + (p[0] - yc) * s, z0 + (p[1] - z0) * (s > 1 ? 1.04 : 1))); const a = mk(1.14, 0.015), g = mk(1, 0.03);
+    if (dir < 0) { a.reverse(); g.reverse(); } this.m.poly('plain', a, 0xbfae92); this.m.poly('glass', g);
+  }
+  garage(b: Building) {
+    const P = b.top + 1, lv = Math.max(2, Math.round((b.top - b.floor) / 3.05)), h = (b.top - b.floor) / lv; this.flat(b.outline, [], b.top, 'concrete', 0xd8d4ca);
+    b.outline.forEach((p, i) => {
+      const q = b.outline[(i + 1) % b.outline.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), f = Frame.edge(this.m, p, q), n = Math.max(1, Math.round(L / 8.5));
+      for (let k = 0; k <= lv; k++) { const z = b.floor + k * h; f.box('stucco', 0, L, 0, 0.25, z - 0.35, z + (k ? 0.95 : 0.8), 0xf4ecdc, { bottom: true }); }
+      for (let k = 0; k <= n; k++) { const x = (k * L) / n; f.box('stucco', x - 0.35, x + 0.35, -0.08, 0.5, b.floor - 0.6, P, 0xf4ecdc); }
+      f.quad('plain', [0, 2.6, b.floor], [L, 2.6, b.floor], [L, 2.6, b.top], [0, 2.6, b.top], 0x35322e); this.box(f, 0, L, 0, 0.4, b.floor - 1, P);
+    });
+  }
+  canopy(b: Building) {
+    const z = b.top, w: P2[] = b.outline, ax = Math.max(...w.map((p) => p[0])), ix = Math.min(...w.map((p) => p[0])), ay = Math.max(...w.map((p) => p[1])), iy = Math.min(...w.map((p) => p[1]));
+    this.flat(w, [], z, 'plain', 0x1d2a44); const r = [...w].reverse(), tr = THREE.ShapeUtils.triangulateShape(V2(w), []); this.m.poly('plain', r.map((p) => [p[0], z - 0.15, -p[1]]), 0x8a8d90, undefined, undefined, tr.map((t) => t.map((i) => w.length - 1 - i)));
+    w.forEach((p, i) => { const q = w[(i + 1) % w.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); Frame.edge(this.m, p, q).quad('plain', [0, 0, z - 0.15], [L, 0, z - 0.15], [L, 0, z], [0, 0, z], 0xa4a7aa); });
+    if (b.conf.height !== 'measured' && ax - ix < 8) return;
+    for (let x = ix + 4; x < ax - 2; x += 9) for (let y = iy + 3; y < ay - 1; y += 11) { const f = new Frame(this.m, [x, y], 1, 0); f.box('plain', -0.13, 0.13, -0.13, 0.13, b.floor - 1, z - 0.1, 0xb8bab8); this.box(f, -0.13, 0.13, -0.13, 0.13, b.floor - 1, z); }
+  }
+  hip(b: Building) {
+    let bi = 0, bl = 0; b.outline.forEach((p, i) => { const q = b.outline[(i + 1) % b.outline.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > bl) { bl = l; bi = i; } });
+    const f0 = Frame.edge(this.m, b.outline[bi], b.outline[(bi + 1) % b.outline.length]), loc = b.outline.map((p) => { const dx = p[0] - f0.o[0], dy = p[1] - f0.o[1]; return [dx * f0.ux + dy * f0.uy, -dx * f0.uy + dy * f0.ux]; });
+    const x0 = Math.min(...loc.map((p) => p[0])), x1 = Math.max(...loc.map((p) => p[0])), y1 = Math.max(...loc.map((p) => p[1])), f = new Frame(this.m, f0.o, f0.ux, f0.uy), E = b.eave!, R = b.ridge!, o = 0.5, D = y1, h = D / 2, uv = (a: number, c: number): [number, number] => [a / 2.4, c / 2.4], sl = Math.hypot(h + o, R - E);
+    const A: V3 = [x0 - o, -o, E], B: V3 = [x1 + o, -o, E], C: V3 = [x1 + o, D + o, E], G: V3 = [x0 - o, D + o, E], r0: V3 = [x0 + h, h, R], r1: V3 = [x1 - h, h, R];
+    f.quad('tile', A, B, r1, r0, 0xe2cfc0, [uv(A[0], 0), uv(B[0], 0), uv(r1[0], sl), uv(r0[0], sl)]); f.quad('tile', C, G, r0, r1, 0xe2cfc0, [uv(-C[0], 0), uv(-G[0], 0), uv(-r0[0], sl), uv(-r1[0], sl)]);
+    this.m.poly('tile', [f.w(...B), f.w(...C), f.w(...r1)], 0xe2cfc0, [uv(-o, 0), uv(D + o, 0), uv(h, sl)]); this.m.poly('tile', [f.w(...G), f.w(...A), f.w(...r0)], 0xe2cfc0, [uv(-D - o, 0), uv(o, 0), uv(-h, sl)]); f.quad('plain', G, C, B, A, 0x6a4a38);
+    const ring: P2[] = ([[x0, 0], [x1, 0], [x1, D], [x0, D]] as P2[]).map((p) => { const q = f.w(p[0], p[1], 0); return [q[0], -q[2]]; });
+    ring.forEach((p, i) => { const q = ring[(i + 1) % 4], L = Math.hypot(q[0] - p[0], q[1] - p[1]), g = Frame.edge(this.m, p, q), n = Math.max(1, Math.round(L / 5)); g.quad('stucco', [0, 0, b.floor - 0.4], [L, 0, b.floor - 0.4], [L, 0, E + 0.1], [0, 0, E + 0.1], 0xfff6e8, undefined, [0.78, 0.78, 1, 1]); this.box(g, 0, L, 0, 0.4, b.floor - 1, E); for (let k = 0; k < n; k++) { const c = ((k + 0.5) * L) / n; if (k === Math.floor(n / 2)) this.glazing(g, c - 0.9, c + 0.9, 0, b.floor, b.floor + 2.5, { cols: 2, transom: b.floor + 2.1, door: true }); else this.glazing(g, c - 0.75, c + 0.75, 0, b.floor + 0.95, b.floor + 2.5, { cols: 2 }); } });
+  }
+  add(b: Building) {
+    const r = rng(hash(b.id)); if (b.style === 'canopy') return this.canopy(b); this.slab(b); if (b.style === 'garage') return this.garage(b); if (b.roof === 'hip') return this.hip(b);
+    const P = b.parapet ?? b.top + 0.35, white = b.landmark || /PE|LCW|RSS/.test(b.ref + (b.aliases[0] ?? '').toUpperCase()), wc = b.style === 'modern' ? [0xe9e4da, 0xd8d2c6][hash(b.id) % 2] : b.style === 'trianon' ? 0xffffff : 0xffffff;
+    this.core(b, P, white ? 0xd6d3cc : 0x8d8c86, 'stucco', wc); for (const k of b.modules) this.arcade(b, k, r);
+    // walls with no arcade in front
+    const near = (p: P2) => b.modules.some((k) => { const L = Math.hypot(k.b[0] - k.a[0], k.b[1] - k.a[1]), ux = (k.b[0] - k.a[0]) / L, uy = (k.b[1] - k.a[1]) / L, x = (p[0] - k.a[0]) * ux + (p[1] - k.a[1]) * uy, y = -(p[0] - k.a[0]) * uy + (p[1] - k.a[1]) * ux; return x > -0.5 && x < L + 0.5 && y > -0.5 && y < k.d + 0.6; });
+    for (const raw of b.cores) { const poly = THREE.ShapeUtils.area(V2(raw)) > 0 ? raw : [...raw].reverse(); poly.forEach((p, i) => {
+      const q = poly[(i + 1) % poly.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 4.5 || near([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2])) return; const f = Frame.edge(this.m, p, q), n = Math.max(1, Math.round(L / (b.style === 'modern' ? 4.2 : 4.6))), bay = L / n, H = P - b.floor, lv = Math.max(1, Math.floor(H / 4));
+      if (b.style === 'deanza' && H < 4.8) { f.box('plain', -0.35, L + 0.35, -0.45, 0, P - 0.45, P + 0.1, WOOD, { bottom: true }); }
+      for (let k = 0; k < n; k++) for (let l = 0; l < lv; l++) {
+        const c = (k + 0.5) * bay, z = b.floor + (l * H) / lv, door = !l && k === Math.floor(n / 2), t = Math.min(z + 2.6, P - 0.5);
+        if (door) { this.glazing(f, c - 0.9, c + 0.9, 0, z, t, { cols: 2, transom: z + 2.12, door: true }); const o = f.w(c, -1.2, 0); this.doors.push({ id: b.id, pos: [o[0], -o[2]] }); }
+        else if (b.style === 'modern') this.glazing(f, c - bay * 0.38, c + bay * 0.38, 0, z + 0.9, z + 2.9, {}); else if (r() < 0.6) this.glazing(f, c - 0.9, c + 0.9, 0, z + 1.05, t, {});
+      }
+      if (b.style === 'modern') for (let k = 0; k <= n; k++) f.box('stucco', k * bay - 0.22, k * bay + 0.22, -0.22, 0, b.floor - 0.4, P - 0.2, wc);
+    }); }
+    // building code plaques (text from the college map; exact mounting position estimated)
+    const ref = b.ref || b.aliases[0]?.toUpperCase(); if (ref && !b.landmark) for (const k of b.modules.slice(0, 4)) { const f = Frame.edge(this.m, k.a, k.b); this.signs.push({ text: /^F1$/.test(ref) && b.name === 'F6' ? 'F6' : ref, pos: f.w(0.19, -0.26, b.floor + 2.75), yaw: Math.atan2(f.uy, f.ux), h: 0.42, kind: 'plaque' }); }
+  }
+}
+type V3 = [number, number, number];
+export const ROOF_GREY = GREY;
