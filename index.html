@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Walk and cycle around a student-made, unofficial 3D model of De Anza College in Cupertino.">
+<title>De Anza Simulator</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 30V15a12 12 0 0 1 24 0v15h-6V16a6 6 0 0 0-12 0v14z' fill='%23a34a32'/></svg>">
+<link rel="stylesheet" href="/src/ui/style.css">
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="3D view of the campus"></canvas>
+<main id="start">
+  <h1>De Anza Simulator</h1>
+  <div id="load"><div id="bar"><i></i></div><p id="loadtext" role="status">Loading campus…</p><button id="retry" hidden>Try again</button></div>
+  <div id="startbtns" hidden>
+    <button id="explore" class="primary">Explore campus</button>
+    <div><button id="customize">Customize</button><button id="openmap">Map</button></div>
+  </div>
+</main>
+<footer id="credit"><span>Independent student project · Unofficial</span><span>Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · Terrain: USGS · <button id="credits" class="link">Credits</button></span></footer>
+
+<div id="hud" hidden>
+  <div id="top"><button data-act="map" aria-label="Open campus map (M)">Map</button><button data-act="pause" aria-label="Pause and settings (Escape)">Menu</button></div>
+  <div id="where" aria-live="off"></div>
+  <canvas id="mini" width="168" height="168" aria-hidden="true"></canvas>
+  <div id="guide" hidden><div><strong id="gname"></strong><span id="gturn"></span></div><span id="gdist"></span><button id="gstop" aria-label="Cancel route">×</button></div>
+  <div id="hint" role="status"></div>
+  <div id="keys">WASD move · Shift run · drag to look · B bike · M map</div>
+</div>
+<div id="touch" hidden>
+  <div id="pad"><i id="knob"></i></div>
+  <div id="acts"><button data-act="bike">Bike</button><button id="tjump">Jump</button></div>
+</div>
+
+<dialog id="dlg-map" aria-labelledby="map-h">
+  <header><h2 id="map-h">Campus map</h2><button class="close" aria-label="Close map">Close</button></header>
+  <div id="mapwrap">
+    <section id="mapside">
+      <label for="q">Find a place</label><input id="q" type="search" placeholder="Library, VPAC, S35…" autocomplete="off" spellcheck="false">
+      <ul id="results"></ul><div id="pick"></div>
+      <label class="check"><input type="checkbox" id="nosteps"> Avoid mapped steps</label>
+      <p class="fine">Step-free access is not verified. For official and current information use the <a href="https://www.deanza.edu/maps-and-tours/" target="_blank" rel="noopener">college map page</a>.</p>
+    </section>
+    <div id="mapbox"><canvas id="mapc" tabindex="0" aria-label="Campus map. Arrow keys pan, plus and minus zoom, C recenters."></canvas><div id="mapzoom"><button data-z="1" aria-label="Zoom in">+</button><button data-z="-1" aria-label="Zoom out">−</button><button data-z="0" aria-label="Centre on me">◎</button></div></div>
+  </div>
+</dialog>
+
+<dialog id="dlg-look" aria-labelledby="look-h">
+  <header><h2 id="look-h">Customize</h2><button class="close" aria-label="Cancel and close">Cancel</button></header>
+  <div id="lookwrap"><canvas id="lookc" width="440" height="600" aria-label="Character preview"></canvas><form id="lookform"></form></div>
+  <div class="row"><button id="look-reset">Reset</button><button id="look-save" class="primary">Save</button></div>
+</dialog>
+
+<dialog id="dlg-pause" aria-labelledby="pause-h">
+  <header><h2 id="pause-h">Paused</h2></header>
+  <div class="row"><button id="resume" class="primary">Resume</button><button id="p-map">Map</button><button id="p-look">Customize</button><button id="p-reset">Restore last safe position</button></div>
+  <form id="settings">
+    <label>Graphics <select name="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    <label>Time of day <select name="time"><option value="morning">Morning</option><option value="afternoon">Afternoon</option><option value="sunset">Sunset</option></select></label>
+    <label>Look sensitivity <input type="range" name="sensitivity" min="0.3" max="2.5" step="0.1"></label>
+    <label>Volume <input type="range" name="volume" min="0" max="1" step="0.05"></label>
+    <label class="check"><input type="checkbox" name="muted"> Mute</label>
+    <label class="check"><input type="checkbox" name="invertY"> Invert vertical look</label>
+    <label class="check"><input type="checkbox" name="toggleRun"> Shift toggles run</label>
+    <label class="check"><input type="checkbox" name="pointerLock"> Lock pointer when I click</label>
+    <label class="check"><input type="checkbox" name="reducedMotion"> Reduced motion</label>
+    <label class="check"><input type="checkbox" name="minimap"> Show minimap</label>
+  </form>
+  <details><summary>Controls</summary><p>WASD or arrows move · Shift run · Space jump · B bike · E interact · G wave · V first/third person · M map · R restore position · Esc pause · Mouse wheel zoom. Cycling here is a game mechanic, not guidance about where bikes are allowed on campus.</p></details>
+</dialog>
+
+<dialog id="dlg-credits" aria-labelledby="cr-h">
+  <header><h2 id="cr-h">Credits and accuracy</h2><button class="close">Close</button></header>
+  <p>Independent student project. Not affiliated with or endorsed by De Anza College.</p>
+  <p>Building outlines and paths: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>, available under the Open Database License. Terrain, roof heights and trees: derived from the 2020 Santa Clara County lidar survey, U.S. Geological Survey. Ground cover: derived from the same lidar and USDA NAIP aerial imagery.</p>
+  <p>Models, textures and sounds are original. Doors, windows and interiors are estimated except where a reference photo showed them. Built with Three.js (MIT) and Rapier (Apache-2.0); see the <a href="./THIRD_PARTY.txt" target="_blank">licence texts</a>.</p>
+</dialog>
+<pre id="dev" hidden></pre>
+<noscript>De Anza Simulator needs JavaScript and WebGL.</noscript>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
