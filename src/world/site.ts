@@ -1,0 +1,47 @@
+import * as THREE from 'three';
+import { type P2 } from './data';
+import type { Terrain } from './terrain';
+
+type Draw = (g: CanvasRenderingContext2D, X: (e: number) => number, Y: (n: number) => number, s: number) => void;
+
+/** A painted sheet laid on the terrain. Coordinates inside `draw` are campus metres. */
+function decal(ter: Terrain, e0: number, e1: number, n0: number, n1: number, pxPerM: number, draw: Draw) {
+  const c = document.createElement('canvas'); c.width = Math.round((e1 - e0) * pxPerM); c.height = Math.round((n1 - n0) * pxPerM); const g = c.getContext('2d')!; draw(g, (e) => (e - e0) * pxPerM, (n) => (n1 - n) * pxPerM, pxPerM);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const W = Math.ceil((e1 - e0) / 3), H = Math.ceil((n1 - n0) / 3), geo = new THREE.PlaneGeometry(e1 - e0, n1 - n0, W, H), p = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) { const e = p.getX(i) + (e0 + e1) / 2, n = p.getY(i) + (n0 + n1) / 2; p.setXYZ(i, e, ter.at(e, -n) + 0.05, -n); } geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0xc9cac4, map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 })); m.receiveShadow = true; m.renderOrder = 1; return m;
+}
+/** repeating mown bands so turf does not read as flat colour */
+const turf = (g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, a: string, b: string, n: number) => { for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? a : b; g.fillRect(x, y + (h * i) / n, w, h / n + 1); } };
+
+/** Track, football, soccer, tennis and ball fields. Positions are read from the NAIP aerial; lines follow standard dimensions. */
+export function sports(ter: Terrain, k: number): THREE.Group {
+  const out = new THREE.Group(), WHITE = '#f3f3ec';
+  out.add(decal(ter, 40, 146, -406, -221, 13 * k, (g, X, Y, s) => {
+    const cx = 96, cy = -313.6, st = 42.2, oval = (r: number) => { g.beginPath(); g.arc(X(cx), Y(cy + st), r * s, Math.PI, 0); g.arc(X(cx), Y(cy - st), r * s, 0, Math.PI); g.closePath(); };
+    oval(46.6); g.fillStyle = '#a9635a'; g.fill(); g.fillRect(X(51), Y(-236), 18 * s, 150 * s); g.lineWidth = 0.09 * s; g.strokeStyle = '#f0e3da'; for (let i = 0; i <= 8; i++) { oval(36.5 + i * 1.22); g.stroke(); }
+    const x0 = cx - 24.4, y1 = cy + 54.9, yd = 0.9144; turf(g, X(62.5), Y(-257), 68 * s, 114 * s, '#3f6b43', '#487649', 24); g.fillStyle = WHITE; g.fillRect(X(x0 - 1.6), Y(y1 + 1.6), 52 * s, 113 * s); turf(g, X(x0), Y(y1), 48.8 * s, 109.8 * s, '#3a6640', '#427047', 24);
+    g.strokeStyle = WHITE; g.fillStyle = WHITE; g.lineWidth = 0.14 * s; for (let i = 10; i <= 110; i += 5) { g.beginPath(); g.moveTo(X(x0), Y(y1 - i * yd)); g.lineTo(X(x0 + 48.8), Y(y1 - i * yd)); g.stroke(); }
+    for (let i = 11; i < 110; i++) for (const q of [0.3, 16.3, 32, 47.9]) g.fillRect(X(x0 + q), Y(y1 - i * yd), 0.6 * s, 0.1 * s);
+    g.font = `700 ${1.9 * s}px Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; for (let i = 20; i <= 100; i += 10) for (const [q, a] of [[7, -Math.PI / 2], [41.8, Math.PI / 2]]) { g.save(); g.translate(X(x0 + q), Y(y1 - i * yd)); g.rotate(a); g.fillText(String(i <= 60 ? i - 10 : 110 - i), 0, 0); g.restore(); }
+    g.fillStyle = '#c9a227'; g.font = `800 ${6.2 * s}px Georgia, serif`; for (const [y, a] of [[y1 - 5 * yd, 0], [y1 - 115 * yd, Math.PI]]) { g.save(); g.translate(X(cx), Y(y)); g.rotate(a); g.fillText('DE ANZA', 0, 0, 36 * s); g.restore(); }
+  }));
+  out.add(decal(ter, 156, 366, -426, -222, 9 * k, (g, X, Y, s) => {
+    // soccer
+    turf(g, X(159), Y(-224), 82 * s, 125 * s, '#4a7a45', '#52844b', 20); g.strokeStyle = WHITE; g.lineWidth = 0.14 * s; const x0 = 165, x1 = 235, y1 = -230, y0 = -339, cx = 200, box = (a: number, b: number, c: number, d: number) => g.strokeRect(X(a), Y(d), (b - a) * s, (d - c) * s);
+    box(x0, x1, y0, y1); g.beginPath(); g.moveTo(X(x0), Y(-284.5)); g.lineTo(X(x1), Y(-284.5)); g.moveTo(X(cx + 9.15), Y(-284.5)); g.arc(X(cx), Y(-284.5), 9.15 * s, 0, 7); g.stroke(); box(cx - 20.15, cx + 20.15, y1 - 16.5, y1); box(cx - 20.15, cx + 20.15, y0, y0 + 16.5); box(cx - 9.16, cx + 9.16, y1 - 5.5, y1); box(cx - 9.16, cx + 9.16, y0, y0 + 5.5);
+    for (const [y, a] of [[y1 - 11, 0.64], [y0 + 11, Math.PI + 0.64]]) { g.beginPath(); g.arc(X(cx), Y(y), 9.15 * s, a, a + Math.PI - 1.28); g.stroke(); }
+    // tennis
+    g.fillStyle = '#a5594f'; g.fillRect(X(243), Y(-239.5), 120 * s, 36 * s); g.lineWidth = 0.1 * s; for (const c of [256, 273, 289.5, 305.5, 322, 338, 354]) { const a = c - 5.485, b = c + 5.485, t = -246.1, d = t - 23.77, m = (t + d) / 2; g.fillStyle = '#5f8a72'; g.fillRect(X(a), Y(t), 10.97 * s, 23.77 * s); box(a, b, d, t); box(a + 1.37, b - 1.37, d, t); box(a + 1.37, b - 1.37, m - 6.4, m + 6.4); g.beginPath(); g.moveTo(X(c), Y(m - 6.4)); g.lineTo(X(c), Y(m + 6.4)); g.stroke(); g.save(); g.strokeStyle = '#2e3436'; g.lineWidth = 0.18 * s; g.beginPath(); g.moveTo(X(a - 0.9), Y(m)); g.lineTo(X(b + 0.9), Y(m)); g.stroke(); g.restore(); }
+    // ball fields: grass fan with a dirt warning track, skinned infield, grass diamond
+    const ball = (hx: number, hy: number, base: number, R: number, skin: number, grass: boolean, ex: number, ey: number) => {
+      const fan = (pad: number) => { g.beginPath(); g.moveTo(X(hx - 7), Y(hy - 7)); g.lineTo(X(hx - 7), Y(hy + ey - pad)); g.ellipse(X(hx - 7), Y(hy - 7), (ex + 7 - pad) * s, (ey + 7 - pad) * s, 0, -Math.PI / 2, 0); g.closePath(); }; fan(0); g.fillStyle = '#9d6a4b'; g.fill(); fan(R); g.fillStyle = '#5f7d41'; g.fill();
+      g.fillStyle = '#a97150'; g.beginPath(); g.moveTo(X(hx - 1.5), Y(hy - 1.5)); g.arc(X(hx + base * 0.5), Y(hy + base * 0.5), skin * s, -Math.PI * 0.75 + 0.45, Math.PI * 0.25 - 0.45); g.closePath(); g.fill(); g.beginPath(); g.arc(X(hx), Y(hy), 3.9 * s, 0, 7); g.fill();
+      g.save(); g.beginPath(); g.rect(X(hx - 1.5), Y(hy + base + 12), (base + 13.5) * s, (base + 13.5) * s); g.clip(); g.beginPath(); g.arc(X(hx + base * 0.55), Y(hy + base * 0.55), skin * s, 0, 7); g.fill(); g.restore();
+      if (grass) { g.fillStyle = '#5c7a40'; g.fillRect(X(hx + 1.8), Y(hy + base - 1.8), (base - 3.6) * s, (base - 3.6) * s); } g.fillStyle = '#a97150'; g.beginPath(); g.arc(X(hx + (base * 0.5)), Y(hy + base * 0.5), (grass ? 2.7 : 0.1) * s, 0, 7); g.fill();
+      g.strokeStyle = WHITE; g.lineWidth = 0.12 * s; g.beginPath(); g.moveTo(X(hx), Y(hy + ey - R - 4)); g.lineTo(X(hx), Y(hy)); g.lineTo(X(hx + ex - R - 4), Y(hy)); g.stroke(); g.fillStyle = WHITE; for (const [a, b] of [[0, 0], [base, 0], [base, base], [0, base]]) g.fillRect(X(hx + a) - 0.25 * s, Y(hy + b) - 0.25 * s, 0.5 * s, 0.5 * s);
+    };
+    ball(256, -386, 27.4, 5, 24, true, 98, 98); ball(167, -419, 18.3, 3, 18, false, 58, 60);
+  }));
+  return out;
+}
