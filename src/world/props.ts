@@ -75,7 +75,7 @@ export function buildProps(m: Manifest, ter: Terrain, M: Mesher, col: Collider[]
   labels.push({ text: 'Flagpole', x: P.e, y: 5, z: -P.n });
 
   // ---- swimming pools
-  const poolMat = new THREE.MeshStandardMaterial({ color: 0x2fb4dc, roughness: 0.1, metalness: 0.05 });
+  const poolMat = new THREE.MeshStandardMaterial({ color: 0x1a9fd0, roughness: 0.1, metalness: 0.05 });
   for (const p of m.pools) { const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), e = (Math.min(...xs) + Math.max(...xs)) / 2, n = (Math.min(...ys) + Math.max(...ys)) / 2, z = y(e, n); water(p, z + 0.06, poolMat); cbox(e, n, z - 1, z + 0.7, Math.max(...xs) - e, Math.max(...ys) - n); }
 
   // ---- street furniture
