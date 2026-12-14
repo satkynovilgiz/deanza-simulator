@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DATUM } from '../geo';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Manifest } from './data';
 export class Terrain {
   h: Float32Array; cols: number; rows: number; w: number; n: number; surf1!: ImageData; surf2!: ImageData;
@@ -28,13 +29,18 @@ export class Terrain {
     for (let r = 0; r < this.rows - 1; r += S) for (let c = 0; c < this.cols - 1; c += S) g.add(this.chunk(c, r, Math.min(S, this.cols - 1 - c), Math.min(S, this.rows - 1 - r), mat));
     return g;
   }
+  /** one light mesh for views from the air; sits slightly low so painted markings stay on top */
+  buildFar(mat: THREE.Material) {
+    const S = 54, l: THREE.BufferGeometry[] = []; for (let r = 0; r < this.rows - 1; r += S) for (let c = 0; c < this.cols - 1; c += S) l.push(this.chunk(c, r, Math.min(S, this.cols - 1 - c), Math.min(S, this.rows - 1 - r), mat, true).geometry);
+    const g = mergeGeometries(l), m = new THREE.Mesh(g, mat); l.forEach((x) => x.dispose()); g.translate(0, -0.12, 0); m.receiveShadow = true; m.visible = false; return m;
+  }
   /** picks the coarsest grid that stays within 4 cm of the 1 m surface; skirts hide T-junctions */
-  private chunk(c0: number, r0: number, nc: number, nr: number, mat: THREE.Material) {
-    const H = (c: number, r: number) => this.h[r * this.cols + c]; let step = 1;
-    for (const s of [18, 9, 6, 3, 2]) {
+  private chunk(c0: number, r0: number, nc: number, nr: number, mat: THREE.Material, light = false) {
+    const H = (c: number, r: number) => this.h[r * this.cols + c]; let step = light ? 3 : 1;
+    for (const s of light ? [18, 9, 6] : [18, 9, 6, 3, 2]) {
       if (nc % s || nr % s) continue; let worst = 0, sum = 0;
       for (let r = 0; r <= nr; r++) for (let c = 0; c <= nc; c++) { const a = Math.min(nc - s, Math.floor(c / s) * s), b = Math.min(nr - s, Math.floor(r / s) * s), u = (c - a) / s, v = (r - b) / s; const e = Math.abs((H(c0 + a, r0 + b) * (1 - u) + H(c0 + a + s, r0 + b) * u) * (1 - v) + (H(c0 + a, r0 + b + s) * (1 - u) + H(c0 + a + s, r0 + b + s) * u) * v - H(c0 + c, r0 + r)); worst = Math.max(worst, e); sum += e; }
-      if (worst < 0.09 && sum / ((nc + 1) * (nr + 1)) < 0.025) { step = s; break; }
+      if (worst < (light ? 0.4 : 0.09) && sum / ((nc + 1) * (nr + 1)) < (light ? 0.07 : 0.025)) { step = s; break; }
     }
     const w = Math.floor(nc / step), h = Math.floor(nr / step), pos: number[] = [], nor: number[] = [], idx: number[] = [], n = new THREE.Vector3();
     const push = (c: number, r: number, dy = 0) => { const x = Math.min(nc, c * step) + c0, y = Math.min(nr, r * step) + r0, l = Math.max(0, x - 1), q = Math.min(this.cols - 1, x + 1), t = Math.max(0, y - 1), b = Math.min(this.rows - 1, y + 1); pos.push(this.w + x, H(x, y) + dy, -this.n + y); n.set(H(l, y) - H(q, y), 2, H(x, t) - H(x, b)).normalize(); nor.push(n.x, n.y, n.z); };
