@@ -1,0 +1,54 @@
+import * as THREE from 'three';
+import type { Mat } from './mesher';
+import type { Manifest } from './data';
+export interface Tex { [k: string]: THREE.Texture }
+const FILES = ['stucco', 'stucco_n', 'tile', 'tile_n', 'paver', 'concrete', 'asphalt', 'grass', 'mulch', 'slats', 'bark', 'leaf_broad', 'leaf_small', 'needle'];
+export async function loadTextures(base: string, aniso: number, done: () => void): Promise<Tex> {
+  const l = new THREE.TextureLoader(), out: Tex = {};
+  await Promise.all(FILES.map(async (f) => {
+    const t = await l.loadAsync(`${base}tex/${f}.webp`).catch(() => { throw new Error(`Could not load texture ${f}`); });
+    t.wrapS = t.wrapT = /leaf|needle/.test(f) ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.colorSpace = f.endsWith('_n') ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.anisotropy = aniso; out[f] = t; done();
+  }));
+  return out;
+}
+export const wind = { value: 0 };
+export function buildingMaterials(t: Tex): Record<Mat, THREE.MeshStandardMaterial> {
+  const rep = (x: THREE.Texture, s: number) => { const c = x.clone(); c.repeat.set(s, s); return c; };
+  return {
+    stucco: new THREE.MeshStandardMaterial({ color: new THREE.Color(1.18, 1.14, 1.1), map: rep(t.stucco, 0.4), normalMap: rep(t.stucco_n, 0.6), normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.95, vertexColors: true }),
+    tile: new THREE.MeshStandardMaterial({ map: t.tile, normalMap: t.tile_n, roughness: 0.88, vertexColors: true }),
+    plain: new THREE.MeshStandardMaterial({ roughness: 0.75, vertexColors: true }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x27302f, roughness: 0.07, metalness: 0.25, envMapIntensity: 1.1 }),
+    slats: new THREE.MeshStandardMaterial({ color: new THREE.Color(1.9, 1.85, 1.8), map: t.slats, roughness: 0.85, vertexColors: true }),
+    concrete: new THREE.MeshStandardMaterial({ map: rep(t.concrete, 1 / 3), roughness: 0.95, vertexColors: true }),
+  };
+}
+export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: Manifest) {
+  const mat = new THREE.MeshLambertMaterial(), w = m.window;
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { s1: { value: s1 }, s2: { value: s2 }, tC: { value: t.concrete }, tP: { value: t.paver }, tA: { value: t.asphalt }, tG: { value: t.grass }, tM: { value: t.mulch }, win: { value: new THREE.Vector4(w.w, -w.n, 1 / (w.e - w.w), 1 / (w.n - w.s)) } });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform sampler2D s1,s2,tC,tP,tA,tG,tM; uniform vec4 win;')
+      .replace('#include <map_fragment>', `
+      vec2 p = vW.xz, gx = dFdx(p), gy = dFdy(p); vec2 q = (p - win.xy) * win.zw; vec3 a = texture2D(s1, q).rgb, b = texture2D(s2, q).rgb;
+      #define TX(t, k) textureGrad(t, p * (k), gx * (k), gy * (k)).rgb
+      float mac = texture2D(tC, p * .021).g * 1.15, rag = 0.;
+      if (a.r + a.g > .08) rag = (TX(tM, .9).g - .3) * .55;
+      float bed = smoothstep(.40, .60, a.g + rag * .5), lawn = smoothstep(.42, .58, a.r + rag * .6), soft = max(bed, lawn);
+      vec3 col = vec3(.4);
+      if (soft < .99) { // sample only the surfaces present at this pixel
+        float as = smoothstep(.38, .62, a.b), pv = smoothstep(.45, .55, b.g); vec2 e = p - vec2(7.05, -5.0); vec2 d1 = abs(e) - vec2(17.25, 14.6); float band = max(d1.x, d1.y);
+        // concrete band round the paver square and the square the fountain stands on (lidar reflectance)
+        vec2 d2 = abs(p - vec2(1.5, -3.2)) - vec2(9.6, 8.9); float cc = max(step(-.75, band) * step(band, .02), step(max(d2.x, d2.y), 0.));
+        if (as < .99 || cc > .5) col = TX(tC, 1. / 3.);
+        if (as > .01 && cc < .5 && pv < .99) col = mix(col, TX(tA, 1. / 2.2) * vec3(1.18,1.15,1.1), as);
+        if (pv > .01 && cc < .5) col = mix(col, TX(tP, 1. / 2.4), pv);
+        col = mix(col, vec3(.50,.17,.13) * (.8 + .4 * mac), smoothstep(.45,.55,b.r));
+        float edge = smoothstep(.22,.42,a.r+a.g) * (1.-smoothstep(.42,.62,a.r+a.g)); col *= 1. - .22 * edge;
+      }
+      if (bed > .01 && lawn < .99) col = mix(col, TX(tM, 1. / 2.6) * 1.12, bed);
+      if (lawn > .01) col = mix(col, mix(TX(tG, 1. / 2.1), TX(tG, 1. / 7.3), .35) * mix(vec3(1.12,1.02,.78), vec3(.92,1.04,.9), smoothstep(.55,.85,mac)) * 1.15, lawn);
+      col *= .70 + .42 * mac; diffuseColor.rgb *= col;`);
+  };
+  return mat;
+}
