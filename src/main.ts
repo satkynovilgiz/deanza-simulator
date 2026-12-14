@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { Sound } from './audio';
+import { Highlight } from './map3d/highlight';
+import { Labels, type LabelItem } from './map3d/labels';
+import { OrbitCamera, type Pose } from './map3d/orbit';
+import { pickBuilding } from './map3d/pick';
 import { Navigator, progress, type Place, type Route } from './nav';
+import { areas, kindOf, rank, shortName } from './places';
 import { Avatar, Bicycle } from './sim/avatar';
 import { Input, type Settings } from './sim/input';
 import { pavedLine } from './sim/clear';
@@ -8,11 +13,15 @@ import { Physics, STEP } from './sim/physics';
 import { IDLE, Player } from './sim/player';
 import { loadLook, openCustomizer } from './ui/customize';
 import { DevView } from './ui/dev';
+import { Explorer } from './ui/explorer';
+import { startFlat } from './ui/flat';
 import { CampusMap } from './ui/map';
 import { CampusBuilder } from './world/buildings';
-import { parseManifest, pointInPoly, type P2 } from './world/data';
+import { loadSurroundings } from './world/context';
+import { centroid, parseManifest, pointInPoly, type P2 } from './world/data';
 import { buildingMaterials, groundMaterial, loadTextures, wind } from './world/materials';
 import { buildProps, FOUNTAIN, signMesh } from './world/props';
+import { grandstand, parking, sports } from './world/site';
 import { Sky, type TimeKey } from './world/sky';
 import { Terrain } from './world/terrain';
 import { Forest, Undergrowth } from './world/trees';
@@ -25,84 +34,221 @@ try { const v = JSON.parse(localStorage.getItem(SKEY) ?? '{}') as Record<string,
 if (!(S.quality in Q)) S.quality = 'medium'; if (!['morning', 'afternoon', 'sunset'].includes(S.time)) S.time = 'afternoon';
 const save = () => { try { localStorage.setItem(SKEY, JSON.stringify(S)); } catch { /* private mode */ } };
 
-/** Spawn: south-west corner of the Campus Center, in the shade at the edge of the main quad, facing the Library steps. */
+/** Where the character first stands: south-west corner of the Campus Center, in the shade at the edge of the main quad, facing the Library steps. */
 const SPAWN = { x: 15.4, z: -14.4, heading: Math.atan2(-17.6 - 15.4, -4.5 + 14.4) };
-const HERO = { pos: new THREE.Vector3(19.2, 2.5, -15.4), look: new THREE.Vector3(-18, 3.1, -2.4) };
+/** Opening view: the whole campus from the south-west, with the valley behind it. */
+const OVERVIEW: Pose = { x: 40, z: 105, dist: 1000, az: 0.5, tilt: 0.86 };
+const TIME_NAMES: Record<TimeKey, string> = { morning: 'Morning', afternoon: 'Afternoon', sunset: 'Sunset' }, TIME_KEYS = Object.keys(TIME_NAMES) as TimeKey[];
+type Mode = 'map' | 'enter' | 'play' | 'leave';
+class NoWebGL extends Error {}
 
 async function fetchOk(u: string) { const r = await fetch(BASE + u).catch(() => null); if (!r || !r.ok) throw new Error(`Could not load ${u}`); return r; }
 async function bitmap(u: string) { const b = await createImageBitmap(await (await fetchOk(u)).blob(), { colorSpaceConversion: 'none' }), c = document.createElement('canvas'); c.width = b.width; c.height = b.height; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0); return { c, d: g.getImageData(0, 0, b.width, b.height) }; }
 
 async function boot() {
-  const bar = $<HTMLElement>('#bar i'), txt = $('#loadtext'); let done = 0; const total = 21, tick = (t?: string) => { done++; bar.style.width = `${Math.min(100, (done / total) * 100)}%`; if (t) txt.textContent = t; };
+  const bar = $<HTMLElement>('#bar i'), txt = $('#loadtext'); let done = 0; const total = 22, tick = () => { done++; bar.style.width = `${Math.min(100, (done / total) * 100)}%`; };
   const canvas = $<HTMLCanvasElement>('#view'); let r: THREE.WebGLRenderer;
-  try { r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch { throw new Error('This browser or device cannot show 3D graphics (WebGL 2 is unavailable). Try a current version of Chrome, Edge, Firefox or Safari. The official campus map is at deanza.edu/maps-and-tours.'); }
+  try { if (params.has('2d')) throw new Error('2D map requested'); r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch { throw new NoWebGL(); }
   const q = Q[S.quality]; r.setPixelRatio(Math.min(devicePixelRatio, q.dpr)); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; r.info.autoReset = false;
-  const [raw, hb, s1, s2, tex] = await Promise.all([fetchOk('world/campus.json').then((x) => x.json()).then((x) => (tick(), x)), fetchOk('world/height.bin').then((x) => x.arrayBuffer()).then((x) => (tick(), x)), bitmap('world/surf1.webp').then((x) => (tick(), x)), bitmap('world/surf2.webp').then((x) => (tick(), x)), loadTextures(BASE, Math.min(8, r.capabilities.getMaxAnisotropy()), () => tick())]);
+  const aniso = Math.min(8, r.capabilities.getMaxAnisotropy()), seen = <T>(x: T) => { tick(); return x; };
+  const [raw, hb, s1, s2, tex] = await Promise.all([fetchOk('world/campus.json').then((x) => x.json()).then(seen), fetchOk('world/height.bin').then((x) => x.arrayBuffer()).then(seen), bitmap('world/surf1.webp').then(seen), bitmap('world/surf2.webp').then(seen), loadTextures(BASE, aniso, tick)]);
   txt.textContent = 'Building campus…'; const yieldUI = () => new Promise((f) => setTimeout(f, 0)); await yieldUI();
+
+  // ---- world
   const m = parseManifest(raw), ter = new Terrain(m, hb); ter.surf1 = s1.d; ter.surf2 = s2.d; const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(58, 1, 0.12, 1400);
+  // the surroundings are scenery: without them the campus still works, so a failure is logged rather than fatal
+  const ctx = await loadSurroundings(BASE, m, ter, aniso).catch((e: unknown) => { console.warn(e); return null; }); tick(); await yieldUI();
   const st = [s1.c, s2.c].map((c) => { const t = new THREE.CanvasTexture(c); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; return t; });
-  scene.add(ter.build(groundMaterial(tex, st[0], st[1], m))); tick(); await yieldUI();
-  const b = new CampusBuilder(); for (const x of m.buildings) b.add(x); const props = buildProps(m, ter, b.m, b.colliders); scene.add(b.m.build(buildingMaterials(tex)), props.group); for (const s of b.signs) scene.add(signMesh(s)); for (const [e, n, h, rad, k] of m.trees) if (k < 2) b.colliders.push({ t: 'box', x: e, y: ter.at(e, -n) + 1.5, z: -n, hx: k ? 0.12 + rad * 0.03 : 0.42, hy: 2, hz: k ? 0.12 + rad * 0.03 : 0.42, yaw: h }); tick(); await yieldUI();
-  const inCampus = (x: number, z: number) => pointInPoly(x, -z, m.campus), sky = new Sky(scene, r, tex.concrete, q.shadow); sky.set(S.time); const forest = new Forest(m, ter, tex, r, q.dens); forest.nearDist = q.near; scene.add(forest.group); const nav = new Navigator(m), under = new Undergrowth(ter, tex, (x, z) => !!nav.buildingAt(x, -z), q.under); scene.add(under.group);
+  const ground = groundMaterial(tex, st[0], st[1], m), groundNear = ter.build(ground), groundFar = ter.buildFar(ground); scene.add(groundNear, groundFar); tick(); await yieldUI();
+  const b = new CampusBuilder(); for (const x of m.buildings) b.add(x); const props = buildProps(m, ter, b.m, b.colliders); grandstand(ter, b.m, b.colliders); const lots = parking(m, ter, b.colliders); scene.add(lots, sports(ter, S.quality === 'low' ? 0.6 : 1), b.m.build(buildingMaterials(tex)), props.group); for (const s of b.signs) scene.add(signMesh(s));
+  for (const [e, n, h, rad, k] of m.trees) if (k < 2) b.colliders.push({ t: 'box', x: e, y: ter.at(e, -n) + 1.5, z: -n, hx: k ? 0.12 + rad * 0.03 : 0.42, hy: 2, hz: k ? 0.12 + rad * 0.03 : 0.42, yaw: h }); tick(); await yieldUI();
+  const inCampus = (x: number, z: number) => pointInPoly(x, -z, m.campus), sky = new Sky(scene, r, tex.concrete, q.shadow); sky.set(S.time);
+  const forest = new Forest(m, ter, tex, r, q.dens); forest.farMat.uniforms.sd.value = sky.dir; scene.add(forest.group); if (ctx) { scene.add(ctx.group); forest.addSurroundings(ctx.trees); }
+  const nav = new Navigator(m), under = new Undergrowth(ter, tex, (x, z) => !!nav.buildingAt(x, -z), q.under); scene.add(under.group);
   const ph = await Physics.create(ter, b.colliders), player = new Player(ph, inCampus, (x, z) => ter.at(x, z)); tick(); if (!player.place(SPAWN.x, SPAWN.z, SPAWN.heading)) throw new Error('Spawn point is blocked; the campus data needs checking.'); player.grounded = true;
   const av = new Avatar(loadLook()), bikeM = new Bicycle(), rider = new THREE.Group(); rider.rotation.order = 'YXZ'; rider.add(av.root, bikeM.root); bikeM.root.visible = false; scene.add(rider);
   const blobC = document.createElement('canvas'); blobC.width = blobC.height = 64; const bg = blobC.getContext('2d')!, gr = bg.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(0.5, 'rgba(0,0,0,.26)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); bg.fillStyle = gr; bg.fillRect(0, 0, 64, 64);
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(blobC), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); scene.add(blob);
-  const snd = new Sound(S), dev = new DevView(m, b, ter, scene); let mode: 'menu' | 'enter' | 'play' = 'menu', enterT = 0, first = false, route: Route | null = null, dest: Place | null = null, off = 0, time = 0, hintT = 0, noSteps = false, gesture = 0, uiT = 0; const pos = new THREE.Vector3(), head = new THREE.Vector3();
-  const hint = (t: string, s = 3.5) => { const h = $('#hint'); h.textContent = t; h.classList.add('on'); hintT = s; }; const modal = () => !!document.querySelector('dialog[open]');
-  // ---- route ribbon
-  const ribbon = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x2b7bd0, transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })), pin = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 5), new THREE.MeshStandardMaterial({ color: 0xa1452d, roughness: 0.5 })); ribbon.frustumCulled = false; pin.rotation.x = Math.PI; ribbon.visible = pin.visible = false; scene.add(ribbon, pin);
+  const snd = new Sound(S), dev = new DevView(m, b, ter, scene);
+
+  // ---- state
+  let mode: Mode = 'map', trans = 0, transT = 1, first = false, route: Route | null = null, dest: Place | null = null, off = 0, time = 0, hintT = 0, noSteps = false, gesture = 0, uiT = 0, dirty = true, awake = 1, hover: string | null = null, matches = new Set<string>(), routeW = 1.5;
+  const pos = new THREE.Vector3(), head = new THREE.Vector3(), wake = (s = 0.5) => { awake = Math.max(awake, s); };
+  const hint = (t: string, s = 3.5) => { const h = $('#hint'); h.textContent = t; h.classList.add('on'); hintT = s; wake(s + 0.2); }, modal = () => !!document.querySelector('dialog[open]');
+  const byId = new Map(m.buildings.map((x) => [x.id, x])), placeOf = (id: string | null) => (id ? (nav.places.find((p) => p.id === id) ?? null) : null), named = m.buildings.filter((x) => x.name);
+
+  // ---- route line
+  const ribbonMat = new THREE.MeshBasicMaterial({ color: 0x1769d2, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), ribbon = new THREE.Mesh(new THREE.BufferGeometry(), ribbonMat), pin = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 5), new THREE.MeshStandardMaterial({ color: 0xa1452d, roughness: 0.5 })); ribbon.frustumCulled = false; ribbon.renderOrder = 22; pin.rotation.x = Math.PI; ribbon.visible = pin.visible = false; scene.add(ribbon, pin);
   const surfaceY = (e: number, n: number) => { const t = ter.at(e, -n), x = nav.buildingAt(e, n); return x ? Math.max(t, x.floor) : t; };
-  const drawRoute = (pts: P2[]) => { const p: number[] = [], ix: number[] = []; let k = 0; for (let i = 0; i < pts.length - 1 && k < 500; i++) { const a = pts[i], c = pts[i + 1], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 0.01) continue; const nx = -(c[1] - a[1]) / L, ny = (c[0] - a[0]) / L; for (let d = 0.3; d < L; d += 1.5) { const s = p.length / 3; for (const [t, w] of [[d, -0.14], [d, 0.14], [Math.min(L, d + 0.85), 0.14], [Math.min(L, d + 0.85), -0.14]]) { const e = a[0] + ((c[0] - a[0]) * t) / L + nx * w, n = a[1] + ((c[1] - a[1]) * t) / L + ny * w; p.push(e, surfaceY(e, n) + 0.07, -n); } ix.push(s, s + 2, s + 1, s, s + 3, s + 2); k++; } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); ribbon.geometry.dispose(); ribbon.geometry = g; (ribbon.material as THREE.Material).side = THREE.DoubleSide; };
-  const clear = () => { route = null; dest = null; ribbon.visible = pin.visible = false; map.route = null; map.dest = null; $('#guide').hidden = true; };
-  const clearLine = pavedLine(ph, ter); const go = (p: Place, ns: boolean) => { const to = nav.approach(p), f: P2 = [player.pos.x, -player.pos.z], x0 = nav.route(f, to, ns), x = x0 && nav.straighten(x0, clearLine); dest = p; noSteps = ns; map.dest = to; pin.position.set(to[0], surfaceY(...to) + 2.6, -to[1]); pin.visible = true; if (!x) { route = null; map.route = null; ribbon.visible = false; $('#guide').hidden = true; return ns ? 'No mapped route avoids steps. The destination marker is still shown.' : 'No connected path is mapped to this place. The destination marker is still shown.'; } route = x; map.route = x; ribbon.visible = true; $('#gname').textContent = p.name; $('#guide').hidden = false; drawRoute(x.pts); uiT = 1; return null; };
-  const map = new CampusMap(m, nav, () => ({ e: player.pos.x, n: -player.pos.z, heading: player.heading }), (p, ns) => { const e = go(p, ns); if (!e && mode === 'menu') start(); return e; });
-  // ---- flow
-  const ready = () => input.setEnabled(mode === 'play' && !modal());
-  const start = () => { if (mode !== 'menu') return; snd.start(); mode = S.reducedMotion ? 'play' : 'enter'; enterT = 0; input.yaw = SPAWN.heading; input.pitch = 0.1; $('#start').classList.add('gone'); $('#credit').classList.add('gone'); $('#hud').hidden = false; $('#touch').hidden = !touch; $('#mini').hidden = !S.minimap; $('#start').inert = true; canvas.focus(); if (mode === 'play') ready(); setTimeout(() => $('#keys').classList.add('off'), 11000); };
-  const show = (id: string) => { input.setEnabled(false); const d = $<HTMLDialogElement>(id); if (!d.open) d.showModal(); };
-  const look = () => { $<HTMLDialogElement>('#dlg-pause').close(); input.setEnabled(false); openCustomizer(loadLook(), (l) => { if (l) av.setLook(l); ready(); }); };
+  /** dashes on the pavement while walking; one wide line, drawn over the trees, on the map */
+  const drawRoute = (pts: P2[]) => {
+    const map = mode === 'map', w = map ? routeW : 0.14, on = map ? 3 : 0.85, every = map ? 3 : 1.5, p: number[] = [], ix: number[] = []; let k = 0;
+    for (let i = 0; i < pts.length - 1 && k < 900; i++) {
+      const a = pts[i], c = pts[i + 1], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 0.01) continue; const ux = (c[0] - a[0]) / L, uy = (c[1] - a[1]) / L, lap = map ? w * 0.7 : 0;
+      for (let d = map ? 0 : 0.3; d < L; d += every) { const s = p.length / 3, d1 = Math.min(L, d + on) + (map && d + on >= L ? lap : 0); for (const [t, o] of [[d, -w], [d, w], [d1, w], [d1, -w]]) { const e = a[0] + ux * t - uy * o, n = a[1] + uy * t + ux * o; p.push(e, surfaceY(e, n) + (map ? 0.6 : 0.07), -n); } ix.push(s, s + 2, s + 1, s, s + 3, s + 2); k++; }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); ribbon.geometry.dispose(); ribbon.geometry = g; ribbonMat.depthTest = !map; ribbonMat.opacity = map ? 1 : 0.62; wake();
+  };
+  const clear = () => { route = null; dest = null; ribbon.visible = pin.visible = false; mini.route = null; mini.dest = null; $('#guide').hidden = true; wake(); };
+  const clearLine = pavedLine(ph, ter);
+  const go = (p: Place, ns: boolean) => {
+    const to = nav.approach(p), f: P2 = [player.pos.x, -player.pos.z], x0 = nav.route(f, to, ns), x = x0 && nav.straighten(x0, clearLine); dest = p; noSteps = ns; mini.dest = to; pin.position.set(to[0], surfaceY(...to) + 2.6, -to[1]); pin.visible = true; wake();
+    if (!x) { route = null; mini.route = null; ribbon.visible = false; $('#guide').hidden = true; return ns ? 'No mapped route avoids steps. The destination marker is still shown.' : 'No connected path is mapped to this place. The destination marker is still shown.'; }
+    route = x; mini.route = x; ribbon.visible = true; $('#gname').textContent = p.name; $('#guide').hidden = false; drawRoute(x.pts); uiT = 1; return null;
+  };
+  const mini = new CampusMap(m, nav, () => ({ e: player.pos.x, n: -player.pos.z, heading: player.heading }));
+
+  // ---- 3D map
+  const hoverFx = new Highlight(0xffffff, 0.2, 0.7), pickFx = new Highlight(0x2f8bff, 0.3, 1.1), matchFx = new Highlight(0xffb326, 0.28, 0.9); scene.add(matchFx.group, hoverFx.group, pickFx.group);
+  const w = m.window, under3d = (x: number, y: number) => (x < 0 ? null : (labels.at(x, y) ?? pickBuilding(cam.position, orbit.ray(x, y), named)?.id ?? null));
+  const orbit = new OrbitCamera(canvas, {
+    ground: (x, z) => ter.at(x, z), roof: (x, z) => nav.buildingAt(x, -z)?.top ?? -1e3, bounds: { w: w.w, e: w.e, n: -w.n, s: -w.s }, reducedMotion: () => S.reducedMotion, onStart: () => wake(),
+    onTap: (x, y) => { const id = under3d(x, y); ui.choose(placeOf(id), '', false); if (id) frameSelection(false); wake(); }, onHover: (x, y) => setHover(under3d(x, y)),
+  }, { ...OVERVIEW, dist: 2100, tilt: 0.62 });
+  const items: LabelItem[] = named.map((x) => { const c = centroid(x.outline), k = rank(x); return { id: x.id, text: shortName(x), at: [c[0], Math.max(x.top, x.ridge ?? 0) + 2.5, -c[1]], rank: k, kind: kindOf(x), maxDist: k === 0 ? 3000 : k === 1 ? 1700 : 560 }; });
+  for (const a of areas(m)) items.push({ id: `area/${a.name}`, text: a.name, at: [a.at[0], ter.at(a.at[0], -a.at[1]) + 2, -a.at[1]], rank: 1, kind: 'area', maxDist: 900 });
+  items.push({ id: 'you', text: 'You', at: [0, 0, 0], rank: 0, kind: 'you', maxDist: 900 }); const labels = new Labels($('#labels'), items);
+  const setHover = (id: string | null) => { if (id !== null && !byId.has(id)) id = null; if (id === hover) return; hover = id; canvas.classList.toggle('over', !!id); hoverFx.set(id && id !== ui.selected?.id ? [byId.get(id)!] : []); wake(0.3); };
+  /** brings the selected building into view; a click only moves the camera when the building is small on screen */
+  const frameSelection = (always: boolean) => {
+    const p = ui.selected; if (!p?.b) return; const xs = p.b.outline.map((v) => v[0]), ys = p.b.outline.map((v) => v[1]), size = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), want = Math.min(520, Math.max(150, size * 3.1)); if (!always && orbit.cur.dist < want * 1.7) return;
+    orbit.flyTo(clearOfPanel({ x: p.at[0], z: -p.at[1], dist: want, az: orbit.cur.az, tilt: Math.max(0.85, Math.min(1.05, orbit.cur.tilt)) }));
+  };
+  /** shifts a view so its subject sits in the part of the window the panel leaves free: the right on a desktop, the top on a phone */
+  const clearOfPanel = (v: Pose): Pose => {
+    const perPx = (2 * v.dist * Math.tan((orbit.fov * Math.PI) / 360)) / innerHeight, phone = innerWidth <= 720, right = phone ? 0 : -177 * perPx, up = phone ? (-0.2 * innerHeight * perPx) / Math.max(0.5, Math.cos(v.tilt)) : 0;
+    return { ...v, x: v.x + Math.cos(v.az) * right + Math.sin(v.az) * up, z: v.z + Math.sin(v.az) * right - Math.cos(v.az) * up };
+  };
+  const frameBox = (pts: P2[], least: number, k: number, tilt: number) => { const xs = pts.map((v) => v[0]), ys = pts.map((v) => v[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); orbit.flyTo(clearOfPanel({ x: (x0 + x1) / 2, z: -(y0 + y1) / 2, dist: Math.max(least, Math.hypot(x1 - x0, y1 - y0) * k), az: orbit.cur.az, tilt })); };
+  const ui: Explorer = new Explorer(nav, {
+    select: (p, fly) => { pickFx.set(p?.b ? [p.b] : []); hoverFx.set([]); history.replaceState(null, '', p ? `#${encodeURIComponent(p.b?.ref || p.name)}` : location.pathname + location.search); if (p && fly) frameSelection(true); wake(); },
+    matches: (ids, frame) => { matches = new Set(ids); if (matchFx.set(ids.map((i) => byId.get(i)!))) wake(); if (frame && ids.length) frameBox(ids.flatMap((i) => byId.get(i)!.outline), 260, 1.7, 0.75); }, hover: (id) => setHover(id), clearRoute: clear, walk: (p) => walk(p), from: 'your walking position',
+    directions: (p, ns) => {
+      const e = go(p, ns); if (e) return e; const x = route!; frameBox(x.pts, 190, 1.9, 0.7); return { metres: x.length, steps: x.steps, stepFreeKnown: x.stepFreeKnown };
+    },
+  });
+
+  // ---- switching between the map and walking
+  const ready = () => { input.setEnabled(mode === 'play' && !modal()); orbit.enabled = mode === 'map' && !modal(); };
+  const from = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 42 };
+  const setMode = (k: Mode) => {
+    mode = k; const map = k === 'map' || k === 'leave'; document.body.dataset.mode = map ? 'map' : 'walk'; $('#explore').hidden = k !== 'map'; $('#credit').hidden = !map; $('#hud').hidden = map; $('#touch').hidden = map || !touch; $('#mini').hidden = !S.minimap; labels.show(k === 'map');
+    $('#m-map').setAttribute('aria-pressed', String(map)); $('#m-walk').setAttribute('aria-pressed', String(!map)); canvas.setAttribute('aria-label', map ? '3D map of the campus. Drag to move, scroll to zoom, hold Shift and drag to rotate. Arrow keys also move the map.' : 'Walking view of the campus'); canvas.classList.remove('over');
+    hover = null; hoverFx.set([]); pickFx.set(k === 'map' && ui.selected?.b ? [ui.selected.b] : []); matchFx.set(k === 'map' ? [...matches].map((i) => byId.get(i)!) : []);
+    if (route) drawRoute(route.pts); dirty = true; scaleT = 0; wake(1); ready();
+  };
+  const begin = (k: 'enter' | 'leave', T: number) => { from.p.copy(cam.position); from.q.copy(cam.quaternion); from.fov = cam.fov; trans = 0; transT = S.reducedMotion ? 0.001 : T; setMode(k); };
+  /** drops to walking height, at a chosen place or wherever the character already stands */
+  const walk = (p: Place | null) => {
+    if (mode !== 'map') return; snd.start();
+    if (p) {
+      const a = nav.approach(p); let ok = false; if (player.bike) { player.dismount(); bikeM.root.visible = !!player.bike; }
+      for (const R of [0, 1, 2, 3.5, 5, 7]) for (let i = 0; i < (R ? 10 : 1) && !ok; i++) { const x = a[0] + Math.cos(i * 0.628) * R, z = -a[1] + Math.sin(i * 0.628) * R; ok = !nav.buildingAt(x, -z) && player.place(x, z, Math.atan2(p.at[0] - x, -p.at[1] - z)); }
+      if (!ok) return hint('There is no clear standing spot mapped beside this building.'); player.grounded = true; clear();
+    }
+    const g = route && progress(route, [player.pos.x, -player.pos.z]).rest[1]; if (g) player.heading = player.prevHeading = Math.atan2(g[0] - player.pos.x, -g[1] - player.pos.z);
+    pos.copy(player.pos); player.prev.copy(player.pos); input.yaw = player.heading; input.pitch = 0.1; begin('enter', 2.6); canvas.focus({ preventScroll: true }); $('#keys').classList.remove('off'); setTimeout(() => $('#keys').classList.add('off'), 12000);
+  };
+  const toMap = () => { if (mode !== 'play') return; const a = Math.PI - input.yaw; orbit.jump({ x: player.pos.x, z: player.pos.z, dist: route ? 320 : 260, az: Math.atan2(Math.sin(a), Math.cos(a)), tilt: 0.9 }); begin('leave', 2.1); };
+  const show = (id: string) => { const d = $<HTMLDialogElement>(id); if (!d.open) d.showModal(); ready(); wake(); };
+  const look = () => { $<HTMLDialogElement>('#dlg-pause').close(); openCustomizer(loadLook(), (l) => { if (l) av.setLook(l); ready(); wake(); }); ready(); };
   const bike = () => { if (player.bike) { const e = player.dismount(); if (e) hint(e); else bikeM.root.visible = false; } else { const e = player.mount(); if (e) hint(e); else { bikeM.root.visible = true; av.root.position.set(0, 0, 0); } } document.querySelectorAll('[data-act=bike]').forEach((x) => (x.textContent = player.bike ? 'Get off' : 'Bike')); };
   const act = (a: string) => {
-    if (a === 'map') { if ($<HTMLDialogElement>('#dlg-map').open) map.close(); else if (!modal()) { input.setEnabled(false); map.open(); } return; } if (a === 'dev') return dev.toggle(); if (modal() || mode !== 'play') return;
-    if (a === 'pause') show('#dlg-pause'); else if (a === 'bike') bike(); else if (a === 'view') { first = !first; av.setFirstPerson(first); } else if (a === 'reset') { player.restore(); hint('Returned to your last safe position.'); } else if (a === 'wave') gesture = 1.8;
-    else if (a === 'interact') { const n = [...props.labels].sort((x, y) => Math.hypot(x.x - player.pos.x, x.z - player.pos.z) - Math.hypot(y.x - player.pos.x, y.z - player.pos.z))[0], d = b.doors.map((x) => ({ x, d: Math.hypot(x.pos[0] - player.pos.x, -x.pos[1] - player.pos.z) })).sort((x, y) => x.d - y.d)[0]; if (d && d.d < 4) hint(`${m.buildings.find((x) => x.id === d.x.id)!.name || 'This building'}: interiors are not modelled.`); else if (n && Math.hypot(n.x - player.pos.x, n.z - player.pos.z) < 9) hint(n.text); else hint('Nothing to interact with here.'); }
+    if (a === 'dev') { dev.toggle(); wake(1); return; } if (modal()) return;
+    if (a === 'pause') { if (mode === 'map' && (ui.selected || matches.size)) ui.reset(); else show('#dlg-pause'); return; }
+    if (a === 'map') return mode === 'map' ? walk(null) : toMap(); if (mode !== 'play') return;
+    if (a === 'bike') bike(); else if (a === 'view') { first = !first; av.setFirstPerson(first); } else if (a === 'reset') { player.restore(); hint('Returned to your last safe position.'); } else if (a === 'wave') gesture = 1.8;
+    else if (a === 'interact') { const n = [...props.labels].sort((x, y) => Math.hypot(x.x - player.pos.x, x.z - player.pos.z) - Math.hypot(y.x - player.pos.x, y.z - player.pos.z))[0], d = b.doors.map((x) => ({ x, d: Math.hypot(x.pos[0] - player.pos.x, -x.pos[1] - player.pos.z) })).sort((x, y) => x.d - y.d)[0]; if (d && d.d < 4) hint(`${byId.get(d.x.id)!.name || 'This building'}: interiors are not modelled.`); else if (n && Math.hypot(n.x - player.pos.x, n.z - player.pos.z) < 9) hint(n.text); else hint('Nothing to interact with here.'); }
   };
   const input = new Input(canvas, S, act, $('#pad'), $('#knob'), $('#tjump')); document.querySelectorAll<HTMLElement>('[data-act]').forEach((x) => x.addEventListener('click', () => { act(x.dataset.act!); x.blur(); }));
-  window.addEventListener('keydown', (e) => { if (e.code === 'KeyC' && dev.on && !modal()) { const f = nav.buildingAt(player.pos.x, -player.pos.z), v = cam.position; void navigator.clipboard?.writeText(JSON.stringify({ cam: v.toArray().map((n) => +n.toFixed(2)), yaw: +input.yaw.toFixed(3), pitch: +input.pitch.toFixed(3), feature: f?.id ?? null })).then(() => hint('Camera pose copied.'), () => undefined); } if (e.code === 'Enter' && mode === 'menu' && !modal() && !(e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement)) start(); });
-  $('#explore').onclick = start; $('#customize').onclick = look; $('#openmap').onclick = () => map.open(); $('#credits').onclick = () => show('#dlg-credits'); $('#resume').onclick = () => $<HTMLDialogElement>('#dlg-pause').close(); $('#p-map').onclick = () => { $<HTMLDialogElement>('#dlg-pause').close(); input.setEnabled(false); map.open(); }; $('#p-look').onclick = look; $('#p-reset').onclick = () => { $<HTMLDialogElement>('#dlg-pause').close(); player.restore(); }; $('#gstop').onclick = clear;
-  document.querySelectorAll('dialog').forEach((d) => { d.addEventListener('close', () => { ready(); if (mode === 'play') canvas.focus(); }); d.querySelector<HTMLButtonElement>('.close')?.addEventListener('click', () => d.close()); });
-  const form = $<HTMLFormElement>('#settings'); for (const el of form.elements as unknown as Iterable<HTMLInputElement | HTMLSelectElement>) { const k = el.name as keyof typeof S; if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = S[k] as boolean; else el.value = String(S[k]); el.addEventListener('input', () => { (S as unknown as Record<string, unknown>)[k] = el instanceof HTMLInputElement ? (el.type === 'checkbox' ? el.checked : +el.value) : el.value; save(); if (k === 'time') { sky.set(S.time); dirty = true; tintFar(); } if (k === 'quality') hint('Graphics quality applies after a reload.'); if (k === 'minimap') $('#mini').hidden = !S.minimap; snd.apply(); }); } form.addEventListener('submit', (e) => e.preventDefault());
-  const tintFar = () => forest.farMat.uniforms.tint.value.set(S.time === 'sunset' ? 0xe0b08a : S.time === 'morning' ? 0xf2e6d0 : 0xf4f0dc); tintFar();
+  const form = $<HTMLFormElement>('#settings'), tintFar = () => { forest.farMat.uniforms.tint.value.set(S.time === 'sunset' ? 0xe0b08a : S.time === 'morning' ? 0xf2e6d0 : 0xf4f0dc); }; tintFar();
+  const setTime = (k: TimeKey) => { S.time = k; sky.set(k); tintFar(); (form.elements.namedItem('time') as HTMLSelectElement).value = k; dirty = true; wake(); };
+  window.addEventListener('keydown', (e) => {
+    const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName); if (e.ctrlKey || e.metaKey || e.altKey || typing || modal()) return;
+    if (e.key === '/' && mode === 'map') { e.preventDefault(); ui.focus(); } else if (e.code === 'KeyN' && mode === 'map') orbit.face(0);
+    else if (e.code === 'KeyC' && dev.on) { const f = nav.buildingAt(player.pos.x, -player.pos.z), v = cam.position; void navigator.clipboard?.writeText(JSON.stringify({ cam: v.toArray().map((n) => +n.toFixed(2)), orbit: orbit.cur, yaw: +input.yaw.toFixed(3), feature: f?.id ?? null })).then(() => hint('Camera pose copied.'), () => undefined); }
+  });
+  $('#m-map').onclick = toMap; $('#m-walk').onclick = () => walk(null); $('#m-set').onclick = () => show('#dlg-pause'); $('#credits').onclick = () => show('#dlg-credits'); $('#p-look').onclick = look; $('#p-reset').onclick = () => { $<HTMLDialogElement>('#dlg-pause').close(); player.restore(); }; $('#gstop').onclick = clear;
+  const overview = (): Pose => ({ ...OVERVIEW, dist: innerWidth < innerHeight ? 1350 : OVERVIEW.dist });
+  $('#c-north').onclick = () => orbit.face(0); $('#c-tilt').onclick = () => orbit.face(orbit.cur.az, orbit.cur.tilt > 0.15 ? 0 : 0.9); $('#c-in').onclick = () => orbit.flyTo({ dist: orbit.goal.dist / 1.7 }); $('#c-out').onclick = () => orbit.flyTo({ dist: orbit.goal.dist * 1.7 }); $('#c-home').onclick = () => orbit.flyTo(overview());
+  $('#c-time').onclick = () => { setTime(TIME_KEYS[(TIME_KEYS.indexOf(S.time) + 1) % 3]); save(); hint(TIME_NAMES[S.time], 1.6); };
+  document.querySelectorAll('dialog').forEach((d) => { d.addEventListener('close', () => { ready(); wake(); if (mode === 'play') canvas.focus(); }); d.querySelector<HTMLButtonElement>('.close')?.addEventListener('click', () => d.close()); });
+  for (const el of form.elements as unknown as Iterable<HTMLInputElement | HTMLSelectElement>) { const k = el.name as keyof typeof S; if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = S[k] as boolean; else el.value = String(S[k]); el.addEventListener('input', () => { (S as unknown as Record<string, unknown>)[k] = el instanceof HTMLInputElement ? (el.type === 'checkbox' ? el.checked : +el.value) : el.value; save(); if (k === 'time') setTime(S.time); if (k === 'quality') hint('Graphics quality applies after a reload.'); if (k === 'minimap') $('#mini').hidden = !S.minimap; snd.apply(); }); }
+  form.addEventListener('submit', (e) => e.preventDefault());
   av.onStep = () => { const s = ter.surface(player.pos.x, player.pos.z), inB = nav.buildingAt(player.pos.x, -player.pos.z); snd.step(!inB && s.grass > 0.5 ? 'grass' : !inB && s.bed > 0.5 ? 'bed' : 'hard', Math.hypot(player.vel.x, player.vel.z)); };
-  const resize = () => { const w = innerWidth, h = innerHeight; r.setSize(w, h, false); cam.aspect = w / h; cam.fov = w < h ? 70 : 58; cam.updateProjectionMatrix(); dirty = true; }; let dirty = true; window.addEventListener('resize', resize); resize();
+  const resize = () => { const W = innerWidth, H = innerHeight; r.setSize(W, H, false); cam.aspect = W / H; orbit.resize(W, H); cam.updateProjectionMatrix(); dirty = true; wake(); }; window.addEventListener('resize', resize); resize();
   let lost = false; canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; hint('Graphics were interrupted. Restoring…', 60); }); canvas.addEventListener('webglcontextrestored', () => location.reload());
-  // ---- camera
-  const camP = HERO.pos.clone(), tgt = HERO.look.clone(); let dist = 4.3;
+
+  // ---- walking camera
+  const camP = new THREE.Vector3(), tgt = new THREE.Vector3(), walkQ = new THREE.Quaternion(), look4 = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0); let dist = 4.3;
   const follow = (dt: number, snap = false) => {
     const y = input.yaw, pi = input.pitch, ride = !!player.bike, dir = new THREE.Vector3(Math.sin(y) * Math.cos(pi), -Math.sin(pi), Math.cos(y) * Math.cos(pi)); head.copy(pos).add(new THREE.Vector3(0, ride ? 1.5 : 1.48, 0));
     if (first) { const f = new THREE.Vector3(Math.sin(player.heading), 0, Math.cos(player.heading)); camP.copy(pos).addScaledVector(f, ride ? 0.2 : 0.1).add(new THREE.Vector3(0, ride ? 1.62 : 1.64, 0)); tgt.copy(camP).add(dir); return; }
     const right = new THREE.Vector3(-Math.cos(y), 0, Math.sin(y)), sh = ph.cameraCast(head, right, 0.42), o = head.clone().addScaledVector(right, sh * 0.9), want = input.zoom * (ride ? 1.25 : 1), back = dir.clone().negate(), hit = Math.max(0.35, ph.cameraCast(o, back, want)); dist = snap ? hit : hit < dist ? Math.max(hit, dist - dt * 30) : dist + (hit - dist) * (1 - Math.exp(-dt * 5)); if (hit < dist) dist = hit; camP.copy(o).addScaledVector(back, dist); camP.y = Math.max(camP.y, ter.at(camP.x, camP.z) + 0.25); tgt.copy(o).addScaledVector(dir, 4); av.root.visible = dist > 0.7;
   };
+  /** Between the two cameras: cross the ground first, then come down, so the view arrives from above rather than through a wall. */
+  const blend = (e: number, a: THREE.Vector3, aq: THREE.Quaternion, z: THREE.Vector3, zq: THREE.Quaternion) => {
+    const D = Math.max(4, a.distanceTo(z) / 2.5), f = (k: number) => (Math.pow(D, 1 - k) - 1) / (D - 1), h = f(Math.min(1, e * 1.18)), v = f(e); cam.position.set(z.x + (a.x - z.x) * h, z.y + (a.y - z.y) * v, z.z + (a.z - z.z) * h); cam.quaternion.slerpQuaternions(aq, zq, e * e * (3 - 2 * e));
+  };
+  const fovWalk = () => (innerWidth < innerHeight ? 70 : 58);
+  const lens = (map: boolean, d: number, fov: number) => { cam.near = map ? Math.max(0.3, d * 0.02) : 0.12; cam.far = map ? 16000 : 1400; cam.fov = fov; cam.updateProjectionMatrix(); sky.range(map, d); if (ctx) ctx.far.visible = map; };
+
   // ---- loop
-  let last = performance.now(), acc = 0, fps = 17, scaleT = 0, scale: number = Math.min(devicePixelRatio, q.dpr); const frame = (now: number) => {
-    requestAnimationFrame(frame); if (lost) return; const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; dev.frame(ms); fps = fps * 0.95 + Math.min(100, ms) * 0.05; time += dt; if (!S.reducedMotion || mode === 'play') wind.value = time;
-    const paused = modal() && mode === 'play'; acc = Math.min(acc + (paused ? 0 : dt), STEP * 6); let land = 0; while (acc >= STEP) { const i = mode === 'play' && input.enabled ? input.intent() : { ...IDLE, yaw: input.yaw }; player.step(i); land = Math.max(land, player.landing); acc -= STEP; } const a = acc / STEP;
+  let last = performance.now(), acc = 0, fps = 17, scaleT = 0, scale: number = Math.min(devicePixelRatio, q.dpr), fc = 0, frames = 0, still = false, shadowK = 0, dbg: { p: THREE.Vector3; t: THREE.Vector3 } | null = null; const shadowAt = new THREE.Vector3(), needle = $<HTMLElement>('#c-north svg'), tiltB = $('#c-tilt');
+  const frame = (now: number) => {
+    requestAnimationFrame(frame); if (lost) return; const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; const onMap = mode === 'map' && !dbg;
+    // the map only draws while something changes, plus one final frame at full resolution
+    if (onMap) { if (orbit.update(dt)) wake(0.35); if (hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on'); awake -= dt; if (awake <= 0 && !dirty) { if (still) return; still = true; } else { if (still) fps = 17; still = false; } } else still = false;
+    dev.frame(ms); frames++; fps = fps * 0.95 + Math.min(100, ms) * 0.05; time += dt; if (!onMap) wind.value = time;
+    // character
+    acc = Math.min(acc + (modal() || mode !== 'play' ? 0 : dt), STEP * 6); let land = 0; while (acc >= STEP) { player.step(input.enabled ? input.intent() : { ...IDLE, yaw: input.yaw }); land = Math.max(land, player.landing); acc -= STEP; } const a = acc / STEP;
     pos.lerpVectors(player.prev, player.pos, a); const dh = Math.atan2(Math.sin(player.heading - player.prevHeading), Math.cos(player.heading - player.prevHeading)), bk = player.bike; rider.position.copy(pos); rider.rotation.set(0, player.prevHeading + dh * a, bk ? -bk.lean : 0); gesture = Math.max(0, gesture - dt);
     if (bk) { const f = new THREE.Vector3(Math.sin(player.heading), 0, Math.cos(player.heading)), A = ph.ground(pos.x + f.x * 0.55, pos.y + 0.9, pos.z + f.z * 0.55, 2), B = ph.ground(pos.x - f.x * 0.5, pos.y + 0.9, pos.z - f.z * 0.5, 2); if (A !== null && B !== null && Math.abs(A - B) < 0.6) rider.rotation.x = -Math.atan2(A - B, 1.05); bikeM.pose(bk.roll, bk.crank, bk.steer); if (bk.speed > 1 && !input.enabled) bk.speed *= 0.98; }
-    const sp = Math.hypot(player.vel.x, player.vel.z); if (!paused) av.update(dt, { speed: bk ? 0 : sp, turn: player.turn, grounded: player.grounded, vy: player.vel.y, landing: land, gesture, riding: bk ? { crank: bk.crank, lean: bk.lean, steer: bk.steer, coast: bk.coast } : null });
+    const sp = Math.hypot(player.vel.x, player.vel.z); if (!modal() && mode !== 'map') av.update(dt, { speed: bk ? 0 : sp, turn: player.turn, grounded: player.grounded, vy: player.vel.y, landing: land, gesture, riding: bk ? { crank: bk.crank, lean: bk.lean, steer: bk.steer, coast: bk.coast } : null });
     if (bk && mode === 'play' && performance.now() - input.lastInput > 1200) { const e = Math.atan2(Math.sin(player.heading - input.yaw), Math.cos(player.heading - input.yaw)); input.yaw += e * (1 - Math.exp(-dt * 1.6)); }
-    if (mode === 'menu') { const s = S.reducedMotion ? 0 : Math.sin(time * 0.12) * 0.35; camP.copy(HERO.pos); camP.x += s * 0.5; camP.z += s * 0.3; tgt.copy(HERO.look); av.root.visible = false; } else if (mode === 'enter') { enterT = Math.min(1, enterT + dt / 1.9); av.root.visible = true; follow(dt, true); const e = enterT * enterT * (3 - 2 * enterT); camP.lerpVectors(HERO.pos, camP.clone(), e); tgt.lerpVectors(HERO.look, tgt.clone(), e); if (enterT >= 1) { mode = 'play'; ready(); } } else { av.root.visible = true; follow(dt); }
+    // camera
+    let reach = orbit.cur.dist; av.root.visible = true;
+    if (mode === 'map') { cam.position.copy(orbit.pos); cam.quaternion.copy(orbit.quat); lens(true, reach, orbit.fov); }
+    else {
+      follow(dt, mode !== 'play'); walkQ.setFromRotationMatrix(look4.lookAt(camP, tgt, UP));
+      if (mode === 'play') { cam.position.copy(camP); cam.quaternion.copy(walkQ); lens(false, 0, fovWalk()); }
+      else {
+        trans = Math.min(1, trans + dt / transT); const e = trans * trans * (3 - 2 * trans), enter = mode === 'enter'; if (enter) blend(e, from.p, from.q, camP, walkQ); else blend(1 - e, orbit.pos, orbit.quat, from.p, from.q);
+        reach = Math.max(6, cam.position.distanceTo(pos)); lens(true, reach, from.fov + ((enter ? fovWalk() : orbit.fov) - from.fov) * e); cam.near = reach > 9 ? reach * 0.45 : 0.3; cam.updateProjectionMatrix(); /* foliage between the camera and the character is cut away */ if (trans >= 1) setMode(enter ? 'play' : 'map');
+      }
+    }
+    if (dbg) { cam.position.copy(dbg.p); cam.lookAt(dbg.t); reach = dbg.p.y > 40 ? dbg.p.distanceTo(dbg.t) : 0; lens(reach > 0, reach, reach > 0 ? orbit.fov : fovWalk()); }
     { const gy = player.grounded ? pos.y : ph.ground(pos.x, pos.y + 0.3, pos.z, 4); blob.visible = av.root.visible && gy !== null; if (gy !== null) { const h = Math.max(0, pos.y - gy); blob.position.set(pos.x, gy + 0.015, pos.z); blob.rotation.y = player.heading; blob.scale.set(0.62, 1, bk ? 1.7 : 0.72); blob.material.opacity = Math.max(0, 1 - h * 1.2); } }
-    cam.position.copy(camP); cam.lookAt(tgt); if (dbg) { cam.position.copy(dbg.p); cam.lookAt(dbg.t); } cam.updateMatrixWorld(); sky.mesh.position.copy(cam.position); sky.mat.uniforms.t.value = time * 0.00035;
-    const fp = dbg ? dbg.p : mode === 'menu' ? cam.position : pos; if (forest.update(cam, fp, dirty)) dirty = true; under.update(fp); const ahead = new THREE.Vector3(tgt.x - cam.position.x, 0, tgt.z - cam.position.z).normalize(); if (sky.follow(fp.clone().addScaledVector(ahead, q.r * 0.45), q.r)) dirty = true; props.update(dt);
-    scaleT += dt; if (scaleT > 1.5 && !document.hidden) { scaleT = 0; const max = Math.min(devicePixelRatio, q.dpr), nx = fps > 24 ? Math.max(0.72 * max, scale * 0.9) : fps < 17.4 && scale < max ? Math.min(max, scale * 1.04) : scale; if (Math.abs(nx - scale) > 0.01) { scale = nx; r.setPixelRatio(scale); } } fc++; if (dirty || (S.quality !== 'low' ? true : fc % 2 === 0)) { r.shadowMap.needsUpdate = dirty || sp > 0.02 || !player.grounded || fc % 3 === 0; dirty = false; } r.info.reset(); r.render(scene, cam);
-    snd.update(dt, Math.hypot(pos.x - FOUNTAIN.e, pos.z + FOUNTAIN.n), bk); if (hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on'); if (pin.visible) { pin.rotation.y = time * 1.2; pin.position.y = surfaceY(pin.position.x, -pin.position.z) + 2.6 + (S.reducedMotion ? 0 : Math.sin(time * 2) * 0.12); }
-    uiT += dt; if (uiT > 0.15 && mode !== 'menu') { uiT = 0; const w = nav.buildingAt(pos.x, -pos.z); let near = w; if (!near) { let bd = 14; for (const x of m.buildings) { if (!x.name || x.style === 'canopy') continue; for (const o of x.outline) { const d = Math.hypot(o[0] - pos.x, o[1] + pos.z); if (d < bd) { bd = d; near = x; } } } } const quad = Math.abs(pos.x - 7) < 18 && Math.abs(pos.z + 5) < 15; $('#where').textContent = quad ? 'Main Quad' : near ? near.name.replace(/^Building /, '') : ''; if (S.minimap) map.drawMini(); dev.text(r, cam, pos, player.heading, forest.nearCount, near ? `${near.id} ${near.name}` : 'none');
-      if (route && dest) { const g = progress(route, [pos.x, -pos.z]); $('#gturn').textContent = g.turn; $('#gdist').textContent = `${Math.round(g.remaining)} m`; const e = pin.position; if (Math.hypot(e.x - pos.x, e.z - pos.z) < 3.2) { hint(nav.verified(dest) ? `You have arrived at the ${dest.name}.` : `You have reached the mapped path nearest ${dest.name}.`, 5); clear(); } else if (g.off > 7) { off += 0.15; if (off > 1) { off = 0; const x = go(dest, noSteps); if (x) hint(x); } } else { off = 0; map.route = { ...route, pts: g.rest }; drawRoute(g.rest); } } }
-  }; let fc = 0, dbg: { p: THREE.Vector3; t: THREE.Vector3 } | null = null;
-  bar.style.width = '100%'; forest.update(cam, HERO.pos, true); await r.compileAsync(scene, cam); requestAnimationFrame(frame); $('#load').hidden = true; $('#startbtns').hidden = false; $('#explore').focus({ preventScroll: true });
-  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, input, start, sky, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime: (k: TimeKey) => { S.time = k; sky.set(k); tintFar(); dirty = true; } } });
+    cam.updateMatrixWorld(); sky.mesh.position.copy(cam.position); if (!onMap) sky.mat.uniforms.t.value = time * 0.00035;
+    // detail follows the character when walking and the centre of the map when flying
+    const wide = dbg ? reach > 0 : mode !== 'play', fp = dbg ? (wide ? dbg.t : dbg.p) : mode === 'map' ? new THREE.Vector3(orbit.cur.x, ter.at(orbit.cur.x, orbit.cur.z), orbit.cur.z) : pos; forest.nearDist = !wide || reach < 170 ? q.near : 0; if (forest.update(cam, fp, dirty, wide)) dirty = true;
+    groundFar.visible = wide && reach > 190; groundNear.visible = !groundFar.visible; under.group.visible = !wide || reach < 150; if (under.group.visible) under.update(fp);
+    if (wide) { // whole-campus shadows from afar, a tighter and sharper window as the view comes down
+      const k = reach > 560 ? 4 : reach > 330 ? 3 : reach > 190 ? 2 : 1; if (k === 4) shadowAt.set(40, 8, 110); else shadowAt.copy(fp); if (k !== shadowK) { shadowK = k; dirty = true; } if (sky.follow(shadowAt, [0, 110, 190, 320, 500][k], S.quality === 'low' ? 2048 : 4096)) dirty = true;
+    } else { shadowK = 0; const ahead = cam.getWorldDirection(new THREE.Vector3()).setY(0).normalize(); if (sky.follow(fp.clone().addScaledVector(ahead, q.r * 0.45), q.r, q.shadow)) dirty = true; }
+    if (!onMap) props.update(dt);
+    // resolution: lower while moving on slow hardware, full as soon as the map is at rest
+    const max = Math.min(devicePixelRatio, q.dpr); scaleT += dt; if (scaleT > 1.2 && !document.hidden && !still) { scaleT = 0; const nx = fps > 24 ? Math.max(0.72 * max, scale * 0.9) : fps < 17.4 && scale < max ? Math.min(max, scale * 1.04) : scale; if (Math.abs(nx - scale) > 0.01) scale = nx; } const res = still ? max : scale; if (Math.abs(r.getPixelRatio() - res) > 0.005) r.setPixelRatio(res);
+    if (wide) { if (dirty) r.shadowMap.needsUpdate = true; dirty = false; } else { fc++; if (dirty || S.quality !== 'low' || fc % 2 === 0) { r.shadowMap.needsUpdate = dirty || sp > 0.02 || !player.grounded || fc % 3 === 0; dirty = false; } }
+    if (route && mode === 'map') { const rw = Math.max(0.5, reach * 0.0042); if (Math.abs(rw / routeW - 1) > 0.2) { routeW = rw; drawRoute(route.pts); } }
+    if (pin.visible) { const k = mode === 'map' ? Math.max(1, reach * 0.02) : 1; pin.scale.setScalar(k); pin.rotation.y = onMap ? 0 : time * 1.2; pin.position.y = surfaceY(pin.position.x, -pin.position.z) + (k > 1 ? k * 0.5 : 2.6) + (S.reducedMotion || onMap ? 0 : Math.sin(time * 2) * 0.12); }
+    r.info.reset(); r.render(scene, cam);
+    if (mode === 'map') {
+      labels.move('you', [player.pos.x, player.pos.y + 2.1, player.pos.z]); const f = new Set(matches); if (ui.selected) f.add(ui.selected.id); if (hover) f.add(hover); if (!dbg) labels.update(cam, innerWidth, innerHeight, reach, f, matches.size > 0);
+      needle.style.transform = `rotate(${(-orbit.cur.az * 180) / Math.PI}deg)`; const flat = orbit.cur.tilt < 0.15; tiltB.textContent = flat ? '3D' : '2D'; tiltB.setAttribute('aria-label', flat ? 'Tilt the view' : 'Look straight down');
+    }
+    snd.update(dt, mode === 'play' ? Math.hypot(pos.x - FOUNTAIN.e, pos.z + FOUNTAIN.n) : 999, bk); if (!onMap && hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on');
+    uiT += dt; if (uiT > 0.15 && mode === 'play') { uiT = 0; const inside = nav.buildingAt(pos.x, -pos.z); let near = inside; if (!near) { let bd = 14; for (const x of named) { if (x.style === 'canopy') continue; for (const o of x.outline) { const d = Math.hypot(o[0] - pos.x, o[1] + pos.z); if (d < bd) { bd = d; near = x; } } } } const quad = Math.abs(pos.x - 7) < 18 && Math.abs(pos.z + 5) < 15; $('#where').textContent = quad ? 'Main Quad' : near ? near.name.replace(/^Building /, '') : ''; if (S.minimap) mini.drawMini(); dev.text(r, cam, pos, player.heading, forest.nearCount, near ? `${near.id} ${near.name}` : 'none');
+      if (route && dest) { const g = progress(route, [pos.x, -pos.z]); $('#gturn').textContent = g.turn; $('#gdist').textContent = `${Math.round(g.remaining)} m`; const e = pin.position; if (Math.hypot(e.x - pos.x, e.z - pos.z) < 3.2) { hint(nav.verified(dest) ? `You have arrived at the ${dest.name}.` : `You have reached the mapped path nearest ${dest.name}.`, 5); clear(); } else if (g.off > 7) { off += 0.15; if (off > 1) { off = 0; const x = go(dest, noSteps); if (x) hint(x); } } else { off = 0; mini.route = { ...route, pts: g.rest }; drawRoute(g.rest); } } }
+    else if (mode === 'map') dev.text(r, cam, pos, player.heading, forest.nearCount, hover ?? 'none');
+  };
+  bar.style.width = '100%'; cam.position.copy(orbit.pos); cam.quaternion.copy(orbit.quat); lens(true, 1000, orbit.fov); cam.updateMatrixWorld(); forest.update(cam, new THREE.Vector3(), true, true); await r.compileAsync(scene, cam); setMode('map'); $('#modes').hidden = false; requestAnimationFrame(frame);
+  let linked: Place | null = null; try { if (location.hash.length > 1) linked = nav.search(decodeURIComponent(location.hash.slice(1)))[0]?.place ?? null; } catch { /* malformed link */ }
+  setTimeout(() => { $('#load').classList.add('gone'); setTimeout(() => ($('#load').hidden = true), 750); if (linked) ui.choose(linked); else if (!ui.selected) orbit.flyTo(overview()); }, 60);
+  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime } });
 }
-$('#retry').onclick = () => location.reload();
-boot().catch((e: unknown) => { console.error(e); $('#loadtext').textContent = e instanceof Error ? e.message : 'The campus could not be loaded.'; $('#bar').hidden = true; $('#retry').hidden = false; });
+
+async function flat(notice: string) { const m = parseManifest(await (await fetchOk('world/campus.json')).json()), f = startFlat(m, { e: SPAWN.x, n: -SPAWN.z }, notice); if (params.has('test')) Object.assign(window, { __flat: f }); }
+const fail = (e: unknown) => { console.error(e); $('#loadtext').textContent = e instanceof Error ? e.message : 'The campus could not be loaded.'; $('#bar').hidden = true; $('#retry').hidden = false; };
+$('#retry').onclick = () => location.reload(); $('#useflat').onclick = () => void flat('Flat map. Reload to try 3D again.').catch(fail);
+boot().catch((e: unknown) => { if (e instanceof NoWebGL) return flat(params.has('2d') ? 'Flat map.' : 'This browser cannot draw the 3D map, so here is the flat one. Search and routes work the same.').catch(fail); fail(e); $('#useflat').hidden = false; });
