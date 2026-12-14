@@ -151,7 +151,11 @@ export class CampusBuilder {
     if (dir < 0) { a.reverse(); g.reverse(); } this.m.poly('plain', a, 0xbfae92); this.m.poly('glass', g);
   }
   garage(b: Building) {
-    const P = b.top + 1, lv = Math.max(2, Math.round((b.top - b.floor) / 3.05)), h = (b.top - b.floor) / lv; this.flat(b.outline, [], b.top, 'concrete', 0xd8d4ca);
+    const P = b.top + 1, lv = Math.max(2, Math.round((b.top - b.floor) / 3.05)), h = (b.top - b.floor) / lv; this.flat(b.outline, [], b.top, 'concrete', 0xe6e2d8);
+    { // stall lines on the top deck (illustrative), double rows along the longer side
+      const xs = b.outline.map((p) => p[0]), ys = b.outline.map((p) => p[1]), x0 = Math.min(...xs) + 5, x1 = Math.max(...xs) - 5, y0 = Math.min(...ys) + 4, y1 = Math.max(...ys) - 4, long = x1 - x0 > y1 - y0, A = long ? x1 - x0 : y1 - y0, B = long ? y1 - y0 : x1 - x0, at = (u: number, v: number): P2 => (long ? [x0 + u, y0 + v] : [x0 + v, y0 + u]), rows = Math.max(1, Math.round(B / 17.5));
+      for (let r = 0; r < rows; r++) { const v = ((r + 0.5) * B) / rows; for (let u = 3; u < A - 3; u += 2.7) { const q = [at(u, v - 5), at(u + 0.12, v - 5), at(u + 0.12, v + 5), at(u, v + 5)]; if (q.every((p) => pointInPoly(p[0], p[1], b.outline))) this.flat(q, [], b.top + 0.03, 'plain', 0xf4f4f0); } }
+    }
     b.outline.forEach((p, i) => {
       const q = b.outline[(i + 1) % b.outline.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), f = Frame.edge(this.m, p, q), n = Math.max(1, Math.round(L / 8.5));
       for (let k = 0; k <= lv; k++) { const z = b.floor + k * h; f.box('stucco', 0, L, 0, 0.25, z - 0.35, z + (k ? 0.95 : 0.8), 0xf4ecdc, { bottom: true }); }
