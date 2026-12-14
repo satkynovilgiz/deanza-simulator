@@ -1,0 +1,28 @@
+{
+  "_comment": "Hand-authored corrections keyed by stable OSM id. Re-importing never edits this file; unmatched ids produce warnings.",
+  "features": {
+    "way/221796549": {"name": "Library", "official": "A. Robert DeHart Learning Center", "aliases": ["library", "learning center", "dehart", "lc"], "landmark": "library"},
+    "way/221796556": {"name": "Learning Center West", "aliases": ["lcw"]},
+    "way/221964540": {"name": "Campus Center", "official": "Hinson Campus Center", "aliases": ["hinson", "cafeteria", "cc"], "landmark": "campus-center"},
+    "way/221796552": {"name": "Administration Building", "aliases": ["admin", "adm"], "landmark": "administration"},
+    "way/229368122": {"name": "Registration & Student Services Building", "aliases": ["rss", "admissions", "bookstore", "student services"], "note": "OSM name differs from college map 05/25; college name used"},
+    "way/239842572": {"name": "Visual & Performing Arts Center", "aliases": ["vpac", "euphrat"], "roof": "flat", "style": "modern", "note": "OSM height 3.0 rejected; lidar used"},
+    "way/221796551": {"name": "Planetarium", "aliases": ["plt", "fujitsu"], "note": "College map label PLT"},
+    "way/229368123": {"name": "Baldwin Winery Building", "aliases": ["winery", "financial aid"], "roof": "hip"},
+    "way/342722409": {"name": "Media & Learning Center", "aliases": ["mlc"], "style": "modern"},
+    "way/229369951": {"name": "Advanced Technology Center", "aliases": ["atc", "at"]},
+    "way/229368119": {"name": "Multicultural Center", "aliases": ["mcc"]},
+    "way/260684078": {"name": "California History Center (Trianon)", "aliases": ["chc", "trianon"], "style": "trianon"},
+    "way/221964553": {"name": "Kirsch Center", "aliases": ["kirsch", "kc"], "style": "modern"},
+    "way/221964546": {"name": "Seminar Building", "aliases": ["sem"]},
+    "way/221966564": {"name": "Forum", "aliases": ["for"]},
+    "way/221966567": {"name": "Science Center SC1", "aliases": ["sc1", "science center"], "style": "modern"},
+    "way/221966569": {"name": "Science Center SC2", "aliases": ["sc2"], "style": "modern"},
+    "way/221966570": {"name": "Science Center SC3", "aliases": ["sc3"], "style": "modern"},
+    "way/95614518": {"name": "Flint Center Parking Structure", "aliases": ["flint garage"], "style": "garage", "note": "The Flint Center theatre itself is demolished; only the garage remains"},
+    "way/221796550": {"name": "Stelling Parking Structure", "aliases": ["stelling garage"], "style": "garage"},
+    "way/229368126": {"name": "A8 (Creative Arts Classrooms)", "aliases": ["a8"], "roof": "flat"},
+    "way/221964538": {"name": "PE4"},
+    "way/229369955": {"name": "F6", "aliases": ["f6"], "note": "OSM says F1 twice; college map 05/25 labels the southern one F6"}
+  }
+}
