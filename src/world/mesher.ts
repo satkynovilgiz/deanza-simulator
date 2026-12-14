@@ -13,7 +13,9 @@ export class Mesher {
   /** planar polygon fan / triangulated; pts counter-clockwise seen from the front. uv in metres along the plane. */
   poly(m: Mat, pts: V3[], col = 0xffffff, uvs?: [number, number][], shade?: number[], tris?: number[][]) {
     const a = new THREE.Vector3(...pts[0]), n = new THREE.Vector3();
-    for (let i = 1; i < pts.length - 1; i++) n.add(new THREE.Vector3(...pts[i]).sub(a).cross(new THREE.Vector3(...pts[i + 1]).sub(a)));
+    // with explicit triangles the outline may be clockwise or have holes, so only the triangles say which way it faces
+    if (tris) for (const t of tris) n.add(new THREE.Vector3(...pts[t[1]]).sub(a.set(...pts[t[0]])).cross(new THREE.Vector3(...pts[t[2]]).sub(a)));
+    else for (let i = 1; i < pts.length - 1; i++) n.add(new THREE.Vector3(...pts[i]).sub(a).cross(new THREE.Vector3(...pts[i + 1]).sub(a)));
     if (n.lengthSq() < 1e-12) return; n.normalize();
     const b = this.buf(m, pts[0][0], pts[0][2]), s = b.p.length / 3, c = new THREE.Color(col);
     let ux: V3, uy: V3;
