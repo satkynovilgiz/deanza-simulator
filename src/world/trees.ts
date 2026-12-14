@@ -1,0 +1,214 @@
+import * as THREE from 'three';
+import { rng, type Manifest } from './data';
+import type { Terrain } from './terrain';
+import { wind, type Tex } from './materials';
+
+interface Arch { H: number; R: number; leaf: THREE.BufferGeometry; wood: THREE.BufferGeometry; tex: string }
+type N3 = [number, number, number];
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+
+class G {
+  p: number[] = []; n: number[] = []; u: number[] = []; c: number[] = []; i: number[] = [];
+  card(o: THREE.Vector3, x: THREE.Vector3, y: THREE.Vector3, nf: (p: THREE.Vector3) => N3, shade: (p: THREE.Vector3) => number) {
+    const s = this.p.length / 3;
+    for (const [a, b] of [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]) {
+      const p = o.clone().addScaledVector(x, a).addScaledVector(y, b), k = shade(p);
+      this.p.push(p.x, p.y, p.z); this.n.push(...nf(p)); this.u.push(a + 0.5, b + 0.5); this.c.push(k, k, k);
+    }
+    this.i.push(s, s + 1, s + 2, s, s + 2, s + 3);
+  }
+  tube(a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, k = 7) {
+    const d = b.clone().sub(a), L = d.length(); d.normalize();
+    const x = (Math.abs(d.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0)).cross(d).normalize(), y = d.clone().cross(x), s = this.p.length / 3;
+    for (let j = 0; j < 2; j++) for (let i = 0; i <= k; i++) {
+      const q = (i / k) * Math.PI * 2, v = x.clone().multiplyScalar(Math.cos(q)).addScaledVector(y, Math.sin(q)), p = (j ? b : a).clone().addScaledVector(v, j ? r1 : r0), c = j ? 1 : 0.85;
+      this.p.push(p.x, p.y, p.z); this.n.push(v.x, v.y, v.z); this.u.push((i / k) * 2, (j * L) / 2); this.c.push(c, c, c);
+    }
+    for (let i = 0; i < k; i++) this.i.push(s + i, s + i + 1, s + k + 1 + i, s + i + 1, s + k + 2 + i, s + k + 1 + i);
+  }
+  geo() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); g.setIndex(this.i); return g;
+  }
+}
+
+function conifer(seed: number, H: number, R: number): Arch {
+  const r = rng(seed), leaf = new G(), wood = new G(), base = H * 0.1, lv = 30;
+  wood.tube(V(0, -0.4, 0), V(0, H * 0.45, 0), 0.55, 0.32, 9); wood.tube(V(0, H * 0.45, 0), V(0, H * 0.97, 0), 0.32, 0.04);
+  for (let l = 0; l < lv; l++) {
+    const t = l / (lv - 1), y = base + (H - base) * t ** 0.92, rad = R * (1 - t) ** 0.8 * (0.82 + 0.34 * r()) + 0.3, n = t > 0.85 ? 4 : 6, q0 = r() * 6.28;
+    for (let i = 0; i < n; i++) {
+      const q = q0 + (i / n) * 6.28 + (r() - 0.5) * 0.5, L = rad * (0.85 + 0.35 * r()), dr = -0.28 - 0.25 * r() + t * 0.55;
+      const dir = V(Math.cos(q) * Math.cos(dr), Math.sin(dr), Math.sin(q) * Math.cos(dr)), side = V(-Math.sin(q), 0, Math.cos(q)), o = V(0, y, 0).addScaledVector(dir, L * 0.5);
+      const sh = (p: THREE.Vector3) => 0.42 + 0.58 * Math.min(1, Math.hypot(p.x, p.z) / (rad * 0.9 + 0.01));
+      const nf = (p: THREE.Vector3): N3 => { const m = V(p.x / R, 0.35 + t * 0.4, p.z / R).normalize(); return [m.x, m.y, m.z]; };
+      const up = side.multiplyScalar(0.8).addScaledVector(V(0, 1, 0), 0.5 * (i % 2 ? 1 : -1)).normalize();
+      leaf.card(o, dir.clone().multiplyScalar(L), up.multiplyScalar(L * 0.85 + 0.5), nf, sh);
+    }
+  }
+  return { H, R, leaf: leaf.geo(), wood: wood.geo(), tex: 'needle' };
+}
+
+function broad(seed: number, H: number, R: number, lobes: number, cards: number, size: number, tex: string, trunk = 0.3): Arch {
+  const r = rng(seed), leaf = new G(), wood = new G(), y0 = H * trunk, cy = H * (trunk * 0.75 + 1) * 0.5 + H * 0.06, tr = 0.05 * R + 0.04, top = V(0.06 * R, y0, 0.03 * R);
+  wood.tube(V(0, -0.3, 0), top, tr * 1.35, tr * 0.95, 9);
+  const C: { c: THREE.Vector3; s: number }[] = [];
+  for (let i = 0; i < lobes; i++) {
+    const q = i * 2.4 + r(), f = Math.sqrt((i + 0.5) / lobes), rr = R * 0.66 * f;
+    const c = V(Math.cos(q) * rr, cy + (H - cy) * (0.62 * (1 - f * f) + (r() - 0.5) * 0.7) - 0.02 * H, Math.sin(q) * rr);
+    C.push({ c, s: R * (0.36 + 0.12 * r()) }); wood.tube(V(top.x, y0 * (0.85 + 0.15 * r()), top.z), c.clone().lerp(V(0, cy, 0), 0.15), tr * 0.55, tr * 0.12, 5);
+  }
+  const ctr = V(0, cy - H * 0.06, 0), el = V(R, H * 0.45, R), el2 = V(R, H * 0.5, R);
+  const sh = (p: THREE.Vector3) => { const e = p.clone().sub(ctr).divide(el2).length(); return 0.38 + 0.62 * Math.min(1, e * e * 1.1); };
+  for (let i = 0; i < cards; i++) {
+    const L = C[i % lobes], v = V(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).normalize(), o = L.c.clone().addScaledVector(v.clone().multiply(V(1, (0.38 * H) / R, 1)), L.s * (0.55 + 0.5 * r()));
+    const n = v.clone().lerp(V(r() - 0.5, r() - 0.5, r() - 0.5), 0.55).normalize(), x = V(0, 1, 0).cross(n).normalize(), y = n.clone().cross(x), a = r() * 6.28, s = size * (0.75 + 0.5 * r());
+    const X = x.clone().multiplyScalar(Math.cos(a) * s).addScaledVector(y, Math.sin(a) * s), Y = x.clone().multiplyScalar(-Math.sin(a) * s).addScaledVector(y, Math.cos(a) * s);
+    const nf = (p: THREE.Vector3): N3 => { const m = p.clone().sub(ctr).divide(el).normalize().multiplyScalar(0.65).addScaledVector(p.clone().sub(L.c).normalize(), 0.5).normalize(); return [m.x, m.y, m.z]; };
+    leaf.card(o, X, Y, nf, sh);
+  }
+  return { H, R, leaf: leaf.geo(), wood: wood.geo(), tex };
+}
+
+const SOFT_NORMAL = 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;';
+const WIND = `#ifdef USE_INSTANCING
+  vec3 ip = instanceMatrix[3].xyz; float hh = max(position.y, 0.); float sw = sin(wt * 1.3 + ip.x * .05 + ip.z * .04) + .5 * sin(wt * 2.9 + ip.x * .11);
+  transformed.xz += vec2(.8,.45) * sw * .00045 * hh * hh; transformed += normal * sin(wt * 4.2 + position.x * 3.1 + position.y * 2.3 + ip.x) * .022 * smoothstep(1.,4.,hh);
+#endif`;
+const CAP = 420;
+
+export class Forest {
+  group = new THREE.Group(); arch: Arch[]; near: { leaf: THREE.InstancedMesh; wood: THREE.InstancedMesh }[] = []; far!: THREE.InstancedMesh;
+  items: { x: number; y: number; z: number; h: number; r: number; a: number; q: number; t: number }[] = []; nearDist = 60; nearCount = 0; farMat!: THREE.ShaderMaterial;
+  private lp = V(1e9, 0, 0); private lf = V(0, 0, 0); private atlas!: THREE.WebGLRenderTarget;
+
+  constructor(m: Manifest, ter: Terrain, t: Tex, r: THREE.WebGLRenderer, dens: number) {
+    this.arch = [conifer(3, 24, 3.6), conifer(11, 20, 3.4),
+      broad(5, 11, 4.6, 13, Math.round(430 * dens), 1.75, 'leaf_broad', 0.3), broad(8, 9, 3.4, 10, Math.round(330 * dens), 1.45, 'leaf_broad', 0.26),
+      broad(21, 8, 3.2, 11, Math.round(360 * dens), 1.25, 'leaf_small', 0.24), broad(34, 3.2, 1.35, 6, Math.round(130 * dens), 0.85, 'leaf_small', 0.14)];
+    const R = rng(99);
+    for (const [e, n, h, rad, k] of m.trees) {
+      const q = R(), a = k === 0 ? (q < 0.65 ? 0 : 1) : k === 1 ? (h > 9 && rad > 3 ? 2 : q < 0.5 ? 3 : 4) : 5;
+      this.items.push({ x: e, z: -n, y: ter.at(e, -n) - 0.05, h: k === 0 ? h * 1.02 : h, r: rad * (k === 0 ? 1.02 : 1.06), a, q: R() * 6.28, t: 0.86 + 0.26 * R() });
+    }
+    const bark = new THREE.MeshLambertMaterial({ map: t.bark, vertexColors: true }), L: Record<string, THREE.MeshLambertMaterial> = {};
+    for (const tex of ['needle', 'leaf_broad', 'leaf_small']) {
+      const mt = new THREE.MeshLambertMaterial({ map: t[tex], alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true });
+      mt.onBeforeCompile = (s) => {
+        s.uniforms.wt = wind; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float wt;').replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WIND);
+        s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', SOFT_NORMAL);
+      };
+      L[tex] = mt;
+    }
+    for (const a of this.arch) {
+      const leaf = new THREE.InstancedMesh(a.leaf, L[a.tex], CAP), wood = new THREE.InstancedMesh(a.wood, bark, CAP);
+      leaf.castShadow = wood.castShadow = leaf.receiveShadow = wood.receiveShadow = true; leaf.frustumCulled = wood.frustumCulled = false; leaf.count = wood.count = 0;
+      leaf.setColorAt(0, new THREE.Color(1, 1, 1)); leaf.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: t[a.tex], alphaTest: 0.42, side: THREE.DoubleSide });
+      this.group.add(leaf, wood); this.near.push({ leaf, wood });
+    }
+    this.bake(r, t); this.buildFar(m);
+  }
+
+  /** renders each tree from the side into an atlas for distant billboards */
+  private bake(r: THREE.WebGLRenderer, t: Tex) {
+    const S = 256, n = this.arch.length, sc = new THREE.Scene(), d = new THREE.DirectionalLight(0xffffff, 1.9); d.position.set(0.4, 1.0, 0.75); sc.add(new THREE.HemisphereLight(0xffffff, 0x8f8f70, 1.75), d);
+    this.atlas = new THREE.WebGLRenderTarget(S * n, S * 2, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    const tone = r.toneMapping, cc = r.getClearColor(new THREE.Color()).clone(), ca = r.getClearAlpha();
+    r.toneMapping = THREE.NoToneMapping; r.setRenderTarget(this.atlas); r.setClearColor(0x2a3818, 0); r.clear();
+    const auto = r.autoClear; r.autoClear = false;
+    this.arch.forEach((a, i) => {
+      const g = new THREE.Group(), lm = new THREE.MeshLambertMaterial({ map: t[a.tex], alphaTest: 0.4, side: THREE.DoubleSide, vertexColors: true });
+      lm.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', SOFT_NORMAL); };
+      g.add(new THREE.Mesh(a.leaf, lm), new THREE.Mesh(a.wood, new THREE.MeshLambertMaterial({ map: t.bark, vertexColors: true }))); sc.add(g);
+      const w = a.R * 1.35, c = new THREE.OrthographicCamera(-w, w, a.H * 1.06, 0, -50, 50);
+      this.atlas.viewport.set(i * S, 0, S, S * 2); this.atlas.scissor.set(i * S, 0, S, S * 2); this.atlas.scissorTest = true; r.setRenderTarget(this.atlas); r.render(sc, c); sc.remove(g); lm.dispose();
+    });
+    r.autoClear = auto; r.setRenderTarget(null); r.toneMapping = tone; r.setClearColor(cc, ca);
+  }
+
+  private buildFar(m: Manifest) {
+    const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0);
+    const cap = this.items.length + 900, info = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2); info.setUsage(THREE.DynamicDrawUsage); g.setAttribute('info', info);
+    this.farMat = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null }, tint: { value: new THREE.Color(1, 1, 1) }, n: { value: this.arch.length } }]), fog: true, side: THREE.DoubleSide,
+      vertexShader: `attribute vec2 info; varying vec2 vU; varying float vT; uniform float n;
+      #include <fog_pars_vertex>
+      void main(){ vU = vec2((uv.x + info.x) / n, uv.y); vT = info.y; vec3 o = instanceMatrix[3].xyz; float sx = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz);
+        vec3 d = cameraPosition - o, rt = normalize(vec3(d.z, 0., -d.x)), p = o + rt * position.x * sx + vec3(0., position.y * sy, 0.); vec4 mvPosition = viewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+      fragmentShader: `uniform sampler2D map; uniform vec3 tint; varying vec2 vU; varying float vT;
+      #include <fog_pars_fragment>
+      void main(){ vec4 c = texture2D(map, vU); if (c.a < .38) discard; gl_FragColor = vec4(c.rgb / max(c.a, .6) * vT * tint, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+    });
+    this.farMat.uniforms.map.value = this.atlas.texture; this.far = new THREE.InstancedMesh(g, this.farMat, cap); this.far.frustumCulled = false; this.group.add(this.far);
+    // artistic filler: neighbourhood tree belt beyond the mapped window, so the horizon is not empty
+    const r = rng(4), w = m.window;
+    for (let i = 0; i < 850; i++) {
+      const q = r() * 6.283, x = Math.cos(q), z = Math.sin(q), k = Math.min((x > 0 ? w.e : -w.w) / Math.abs(x), (z > 0 ? -w.s : w.n) / Math.abs(z)) + 10 + r() * r() * 420;
+      this.items.push({ x: x * k, z: z * k, y: -2, h: 7 + r() * 9, r: 4 + r() * 3, a: r() < 0.25 ? 0 : 2, q: 0, t: 0.7 + r() * 0.3 });
+    }
+  }
+
+  /** re-sorts trees into full meshes and billboards when the view has changed enough; true when shadows need a redraw */
+  update(cam: THREE.Camera, p: THREE.Vector3, force = false) {
+    const f = cam.getWorldDirection(new THREE.Vector3());
+    if (!force && this.lp.distanceToSquared(p) < 4 && this.lf.dot(f) > 0.985) return false;
+    this.lp.copy(p); this.lf.copy(f);
+    const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const s = new THREE.Sphere(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), I = new THREE.Quaternion(), Y = V(0, 1, 0), P = V(0, 0, 0), S = V(1, 1, 1), col = new THREE.Color();
+    const cnt = this.arch.map(() => 0), info = this.far.geometry.getAttribute('info') as THREE.InstancedBufferAttribute; let nf = 0;
+    for (const t of this.items) {
+      const d = Math.hypot(t.x - p.x, t.z - p.z), A = this.arch[t.a]; s.center.set(t.x, t.y + t.h / 2, t.z); s.radius = t.h * 0.62 + t.r + (d < 100 ? 6 : 1); const vis = fr.intersectsSphere(s);
+      if (d < this.nearDist && cnt[t.a] < CAP) { // trees behind the camera are kept nearby because their shadows may be visible
+        if (!vis && d > 45) continue;
+        const i = cnt[t.a]++, n = this.near[t.a]; M.compose(P.set(t.x, t.y, t.z), Q.setFromAxisAngle(Y, t.q), S.set(t.r / A.R, t.h / A.H, t.r / A.R));
+        n.leaf.setMatrixAt(i, M); n.wood.setMatrixAt(i, M); n.leaf.setColorAt(i, col.setRGB(t.t * 1.02, t.t, t.t * 0.95));
+      } else if (vis) { M.compose(P.set(t.x, t.y, t.z), I, S.set(t.r * 2.7, t.h * 1.06, 1)); this.far.setMatrixAt(nf, M); info.setXY(nf, t.a, t.t); nf++; }
+    }
+    this.nearCount = cnt.reduce((a, b) => a + b, 0);
+    this.near.forEach((n, i) => { n.leaf.count = n.wood.count = cnt[i]; n.leaf.instanceMatrix.needsUpdate = n.wood.instanceMatrix.needsUpdate = true; n.leaf.instanceColor!.needsUpdate = true; });
+    this.far.count = nf; this.far.instanceMatrix.needsUpdate = true; info.needsUpdate = true; return true;
+  }
+}
+
+/** Low planting in mapped beds and grass tufts near the player: seeded filler placed only inside measured planting areas. */
+export class Undergrowth {
+  group = new THREE.Group(); private shrub: THREE.InstancedMesh; private tuft: THREE.InstancedMesh; private key = '';
+  constructor(private ter: Terrain, t: Tex, private blocked: (x: number, z: number) => boolean, private q: number) {
+    const fix = (s: { fragmentShader: string }) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', SOFT_NORMAL); };
+    const b = broad(77, 0.9, 0.62, 5, 46, 0.5, 'leaf_small', 0.02), mt = new THREE.MeshLambertMaterial({ map: t.leaf_small, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true }); mt.onBeforeCompile = fix;
+    this.shrub = new THREE.InstancedMesh(b.leaf, mt, 1400);
+    const g = new G(), r = rng(5);
+    for (let i = 0; i < 16; i++) {
+      const q = r() * 6.28, s = g.p.length / 3, h = 0.07 + 0.07 * r(), x = (r() - 0.5) * 0.34, z = (r() - 0.5) * 0.34, w = 0.012;
+      g.p.push(x - w * Math.cos(q), -0.01, z - w * Math.sin(q), x + w * Math.cos(q), -0.01, z + w * Math.sin(q), x + (r() - 0.5) * 0.08, h, z + (r() - 0.5) * 0.08);
+      for (let k = 0; k < 3; k++) { const c = k === 2 ? 1 : 0.55; g.n.push(0, 1, 0); g.u.push(0, 0); g.c.push(0.23 * c, 0.34 * c, 0.1 * c); }
+      g.i.push(s, s + 1, s + 2);
+    }
+    const gm = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true }); gm.onBeforeCompile = fix; this.tuft = new THREE.InstancedMesh(g.geo(), gm, 4200);
+    for (const m of [this.shrub, this.tuft]) { m.frustumCulled = false; m.receiveShadow = true; m.count = 0; this.group.add(m); }
+    this.shrub.setColorAt(0, new THREE.Color());
+  }
+  update(p: THREE.Vector3) {
+    const k = `${Math.round(p.x / 5)},${Math.round(p.z / 5)}`; if (k === this.key) return; this.key = k;
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = V(0, 1, 0), P = V(0, 0, 0), S = V(1, 1, 1), c = new THREE.Color(), R = 46 * this.q, st = 1.15; let ns = 0, nt = 0;
+    for (let i = Math.floor((p.x - R) / st); i < (p.x + R) / st; i++) for (let j = Math.floor((p.z - R) / st); j < (p.z + R) / st && ns < 1400; j++) {
+      const r = rng(i * 7349 + j * 9151), x = (i + r()) * st, z = (j + r()) * st; if ((x - p.x) ** 2 + (z - p.z) ** 2 > R * R) continue;
+      const s = this.ter.surface(x, z); if (s.bed < 0.8 || s.grass > 0.15 || r() > (s.canopy > 0.5 ? 0.22 : 0.55) || this.blocked(x, z)) continue;
+      const h = 0.45 + r() * 0.75, v = 0.75 + r() * 0.5; M.compose(P.set(x, this.ter.at(x, z) - 0.05, z), Q.setFromAxisAngle(Y, r() * 6.28), S.set(h * 1.25, h * (0.6 + r() * 0.5), h * 1.25));
+      this.shrub.setMatrixAt(ns, M); this.shrub.setColorAt(ns++, c.setRGB(v * (0.95 + r() * 0.3), v, v * (0.75 + r() * 0.35)));
+    }
+    const R2 = 13 * this.q, s2 = 0.34;
+    for (let i = Math.floor((p.x - R2) / s2); i < (p.x + R2) / s2; i++) for (let j = Math.floor((p.z - R2) / s2); j < (p.z + R2) / s2 && nt < 4200; j++) {
+      const r = rng(i * 3167 + j * 8753), x = (i + r()) * s2, z = (j + r()) * s2, d = Math.hypot(x - p.x, z - p.z); if (d > R2 || this.ter.surface(x, z).grass < 0.72 || r() > 1.15 - d / R2) continue;
+      M.compose(P.set(x, this.ter.at(x, z), z), Q.setFromAxisAngle(Y, r() * 6.28), S.set(1, 0.7 + r() * 0.7, 1)); this.tuft.setMatrixAt(nt++, M);
+    }
+    this.shrub.count = ns; this.tuft.count = nt; this.shrub.instanceMatrix.needsUpdate = this.tuft.instanceMatrix.needsUpdate = true; if (this.shrub.instanceColor) this.shrub.instanceColor.needsUpdate = true;
+  }
+}
