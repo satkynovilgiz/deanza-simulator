@@ -6,7 +6,9 @@ Local frame: 1 unit = 1 m, +X east, −Z north, transverse Mercator centred on 3
 |---|---|---|---|
 | OpenStreetMap, `data/raw/campus.overpassql` | snapshot 2026-12-14 00:54 UTC | footprints, paths, steps, benches, names | Community data |
 | USGS lidar CA_SantaClaraCounty_2020 (`s3://usgs-lidar-public`) | 2020 survey | ground, roof heights, trees, lawn/paving split | Anything built or removed since 2020 is wrong or missing |
-| USDA NAIP orthophoto | capture date not given by the service | lawn/bed mask, visual check | Sits about 2 m off the lidar; shifted to align |
+| USDA NAIP orthophoto | capture date not given by the service | lawn/bed mask, roof colours, sports markings, image of the surroundings | Sits about 2 m off the lidar; shifted to align |
+| USGS 3DEP elevation | downloaded 2026-12-14 | terrain up to 7.6 km away | 10 m grid near, 100 m grid far |
+| OpenStreetMap buildings within 1.8 km | downloaded 2026-12-14 | neighbourhood blocks | Most have no height in OSM, so heights there are estimates |
 | College campus map PDF, rev 05/25 (user file; linked from https://www.deanza.edu/maps-and-tours/) | 05/2025 | building names and codes | Schematic, not used for geometry |
 | `Dehartlearningcenter.jpg` (user file) | unknown | Library front: six bays, slats, steps, lettering, lamps | Old; current signs and furniture may differ |
 | `De_Anza_College_1_2018-08-12.jpg` (user file) | 2018-08-12 | quad, fountain, flagpole, Administration front, paving | One viewpoint |
@@ -19,6 +21,13 @@ Not inspected: the college's virtual tour page and any other campus simulator. `
 - **measured**: taken from lidar or a footprint that agrees with lidar
 - **source-supported**: visible in a reference photo
 - **estimated**: plausible, but nobody has checked it
+
+## What on the map is illustrative
+- Parked cars and stall lines, including the garage top decks. The lots and aisles are mapped, the stalls are not surveyed.
+- Trees outside the campus. They are scattered where the aerial image is green; they are not surveyed trees.
+- Façades of the Media & Learning Center, Planetarium and VPAC: simplified from aerial photos. The rise of the MLC's curved roof is an estimate.
+- Solar panels: roofs that look dark in the aerial are drawn as panels. Panel layout is not surveyed.
+- Services on a building's card come only from the 05/25 college map. Hours, room locations and step-free access are not verified.
 
 ## Known disagreements
 - OSM tags VPAC as 3 m high; lidar gives about 11.7 m. Lidar used.

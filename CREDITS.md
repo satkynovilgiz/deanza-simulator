@@ -6,7 +6,9 @@ Independent student project. Unofficial, not affiliated with or endorsed by De A
 |---|---|---|
 | Building outlines, paths, roads, props | [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | ODbL 1.0. `data/raw/osm_campus.json` and the derived `public/world/campus.json` stay under ODbL |
 | Terrain, roof heights, tree positions, ground reflectance | U.S. Geological Survey, CA_SantaClaraCounty_2020 lidar | Public domain |
-| Vegetation mask (lawn, beds) | USDA NAIP aerial imagery | Public domain. The image itself is not shipped |
+| Buildings around the campus | © OpenStreetMap contributors | ODbL 1.0, including the derived `public/context/buildings.json` |
+| Terrain around the campus | U.S. Geological Survey, 3DEP | Public domain |
+| Vegetation mask, roof colours, aerial image around the campus | USDA NAIP aerial imagery, served by the USGS | Public domain. A colour-adjusted copy ships in `public/context/` |
 | Models, textures, sounds, code | Made for this project (`tools/make_textures.py`, `src/`) | No licence chosen yet |
 | Three.js | https://threejs.org | MIT |
 | Rapier | https://rapier.rs | Apache-2.0 |
