@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { type P2 } from './data';
 import type { Terrain } from './terrain';
+import type { Collider } from './buildings';
+import { Frame, type Mesher } from './mesher';
 
 type Draw = (g: CanvasRenderingContext2D, X: (e: number) => number, Y: (n: number) => number, s: number) => void;
 
@@ -44,4 +46,13 @@ export function sports(ter: Terrain, k: number): THREE.Group {
     ball(256, -386, 27.4, 5, 24, true, 98, 98); ball(167, -419, 18.3, 3, 18, false, 58, 60);
   }));
   return out;
+}
+
+/** West grandstand: position and size from the aerial, height and row count estimated. */
+export function grandstand(ter: Terrain, M: Mesher, col: Collider[]) {
+  const z = ter.at(51, 318), f = new Frame(M, [50.4, -357], 0, 1), L = 76, rows = 11, d = 0.86, h = 0.42; // x runs north, y runs west, away from the track
+  for (let i = 0; i < rows; i++) f.box('plain', 0, L, i * d, (i + 1) * d, z - 0.5, z + 1 + i * h, i % 2 ? 0xc9ccce : 0xdadcdd);
+  for (let x = 6; x < L; x += 12.8) for (let i = 0; i < rows; i++) f.box('plain', x - 0.6, x + 0.6, i * d - 0.02, i * d + 0.4, z + 0.8 + i * h, z + 1.02 + i * h, 0x9aa0a4);
+  f.box('plain', L / 2 - 9, L / 2 + 9, rows * d, rows * d + 3, z - 0.5, z + 1 + rows * h + 2.6, 0xd9d2c4); f.box('plain', L / 2 - 8.6, L / 2 + 8.6, rows * d - 0.05, rows * d, z + 1 + rows * h + 0.8, z + 1 + rows * h + 1.9, 0x27302f);
+  col.push({ t: 'box', x: 50.4 - (rows * d) / 2, y: z + 1.8, z: 357 - L / 2, hx: (rows * d) / 2, hy: 2.6, hz: L / 2, yaw: 0 });
 }
