@@ -3,48 +3,47 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Walk and cycle around a student-made, unofficial 3D model of De Anza College in Cupertino.">
+<meta name="description" content="An interactive 3D map of De Anza College in Cupertino. Search buildings, see routes and walk the campus. Independent student project.">
 <title>De Anza Simulator</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 30V15a12 12 0 0 1 24 0v15h-6V16a6 6 0 0 0-12 0v14z' fill='%23a34a32'/></svg>">
 <link rel="stylesheet" href="/src/ui/style.css">
 </head>
 <body>
-<canvas id="view" tabindex="0" aria-label="3D view of the campus"></canvas>
-<main id="start">
-  <h1>De Anza Simulator</h1>
-  <div id="load"><div id="bar"><i></i></div><p id="loadtext" role="status">Loading campus…</p><button id="retry" hidden>Try again</button></div>
-  <div id="startbtns" hidden>
-    <button id="explore" class="primary">Explore campus</button>
-    <div><button id="customize">Customize</button><button id="openmap">Map</button></div>
+<canvas id="view" tabindex="0" aria-label="3D map of the campus. Drag to move, scroll to zoom, hold Shift and drag to rotate. Arrow keys also move the map."></canvas>
+<canvas id="flat" tabindex="0" hidden aria-label="Flat campus map. Arrow keys pan, plus and minus zoom."></canvas>
+<div id="labels" aria-hidden="true"></div>
+
+<div id="load"><h1>De Anza Simulator</h1><p>A 3D map of the campus</p><div id="bar"><i></i></div><p id="loadtext" role="status">Loading campus…</p><div class="row"><button id="retry" hidden>Try again</button><button id="useflat" hidden>Open the 2D map</button></div></div>
+
+<main id="explore" hidden>
+  <section id="find" role="search">
+    <div id="box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4.5 4.5"/></svg><input id="q" type="text" role="combobox" aria-label="Search De Anza College" aria-expanded="false" aria-controls="results" aria-autocomplete="list" placeholder="Search De Anza College" autocomplete="off" spellcheck="false" enterkeyhint="search"><button id="qclear" type="button" aria-label="Clear search" hidden>×</button></div>
+    <div id="chips" role="group" aria-label="Browse by category"></div>
+    <ul id="results" role="listbox" aria-label="Places" hidden></ul>
+    <article id="place" aria-live="polite" hidden></article>
+  </section>
+  <div id="controls">
+    <button id="c-north" type="button" aria-label="Face north"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="n" d="M16 4l5 12H11z"/><path class="s" d="M16 28l5-12H11z"/></svg></button>
+    <button id="c-tilt" type="button" aria-label="Look straight down">2D</button>
+    <div class="pair"><button id="c-in" type="button" aria-label="Zoom in">+</button><button id="c-out" type="button" aria-label="Zoom out">−</button></div>
+    <button id="c-home" type="button" aria-label="Show the whole campus"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
+    <button id="c-time" type="button" aria-label="Change time of day"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6"/><path d="M10 1.5v2.4M10 16.1v2.4M1.5 10h2.4M16.1 10h2.4M4 4l1.7 1.7M14.3 14.3 16 16M4 16l1.7-1.7M14.3 5.7 16 4"/></svg></button>
   </div>
 </main>
-<footer id="credit"><span>Independent student project · Unofficial</span><span>Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · Terrain: USGS · <button id="credits" class="link">Credits</button></span></footer>
+<div id="modes" role="group" aria-label="View" hidden><button id="m-map" type="button" aria-pressed="true">Map</button><button id="m-walk" type="button" aria-pressed="false">Walk</button><button id="m-set" type="button" aria-label="Settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></svg></button></div>
+<footer id="credit" hidden><span>Independent student project · Unofficial</span><span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · USGS · USDA · <button id="credits" class="link">Credits</button></span></footer>
+<div id="hint" role="status"></div>
 
 <div id="hud" hidden>
-  <div id="top"><button data-act="map" aria-label="Open campus map (M)">Map</button><button data-act="pause" aria-label="Pause and settings (Escape)">Menu</button></div>
   <div id="where" aria-live="off"></div>
   <canvas id="mini" width="168" height="168" aria-hidden="true"></canvas>
   <div id="guide" hidden><div><strong id="gname"></strong><span id="gturn"></span></div><span id="gdist"></span><button id="gstop" aria-label="Cancel route">×</button></div>
-  <div id="hint" role="status"></div>
   <div id="keys">WASD move · Shift run · drag to look · B bike · M map</div>
 </div>
 <div id="touch" hidden>
   <div id="pad"><i id="knob"></i></div>
   <div id="acts"><button data-act="bike">Bike</button><button id="tjump">Jump</button></div>
 </div>
-
-<dialog id="dlg-map" aria-labelledby="map-h">
-  <header><h2 id="map-h">Campus map</h2><button class="close" aria-label="Close map">Close</button></header>
-  <div id="mapwrap">
-    <section id="mapside">
-      <label for="q">Find a place</label><input id="q" type="search" placeholder="Library, VPAC, S35…" autocomplete="off" spellcheck="false">
-      <ul id="results"></ul><div id="pick"></div>
-      <label class="check"><input type="checkbox" id="nosteps"> Avoid mapped steps</label>
-      <p class="fine">Step-free access is not verified. For official and current information use the <a href="https://www.deanza.edu/maps-and-tours/" target="_blank" rel="noopener">college map page</a>.</p>
-    </section>
-    <div id="mapbox"><canvas id="mapc" tabindex="0" aria-label="Campus map. Arrow keys pan, plus and minus zoom, C recenters."></canvas><div id="mapzoom"><button data-z="1" aria-label="Zoom in">+</button><button data-z="-1" aria-label="Zoom out">−</button><button data-z="0" aria-label="Centre on me">◎</button></div></div>
-  </div>
-</dialog>
 
 <dialog id="dlg-look" aria-labelledby="look-h">
   <header><h2 id="look-h">Customize</h2><button class="close" aria-label="Cancel and close">Cancel</button></header>
@@ -53,8 +52,8 @@
 </dialog>
 
 <dialog id="dlg-pause" aria-labelledby="pause-h">
-  <header><h2 id="pause-h">Paused</h2></header>
-  <div class="row"><button id="resume" class="primary">Resume</button><button id="p-map">Map</button><button id="p-look">Customize</button><button id="p-reset">Restore last safe position</button></div>
+  <header><h2 id="pause-h">Settings</h2><button class="close" id="resume">Done</button></header>
+  <div class="row"><button id="p-look">Customize character</button><button id="p-reset">Restore last safe position</button></div>
   <form id="settings">
     <label>Graphics <select name="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
     <label>Time of day <select name="time"><option value="morning">Morning</option><option value="afternoon">Afternoon</option><option value="sunset">Sunset</option></select></label>
@@ -67,13 +66,13 @@
     <label class="check"><input type="checkbox" name="reducedMotion"> Reduced motion</label>
     <label class="check"><input type="checkbox" name="minimap"> Show minimap</label>
   </form>
-  <details><summary>Controls</summary><p>WASD or arrows move · Shift run · Space jump · B bike · E interact · G wave · V first/third person · M map · R restore position · Esc pause · Mouse wheel zoom. Cycling here is a game mechanic, not guidance about where bikes are allowed on campus.</p></details>
+  <details><summary>Controls</summary><p><strong>Map:</strong> drag to move · wheel or pinch to zoom · right-drag, Shift-drag or two fingers to rotate and tilt · arrows or WASD move · Q and E rotate · + and − zoom · / search · N north · M walk.</p><p><strong>Walking:</strong> WASD or arrows move · Shift run · Space jump · B bike · E interact · G wave · V first/third person · M back to the map · R restore position · Esc settings · Mouse wheel zoom. Cycling here is a game mechanic, not guidance about where bikes are allowed on campus.</p></details>
 </dialog>
 
 <dialog id="dlg-credits" aria-labelledby="cr-h">
   <header><h2 id="cr-h">Credits and accuracy</h2><button class="close">Close</button></header>
   <p>Independent student project. Not affiliated with or endorsed by De Anza College.</p>
-  <p>Building outlines and paths: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>, available under the Open Database License. Terrain, roof heights and trees: derived from the 2020 Santa Clara County lidar survey, U.S. Geological Survey. Ground cover: derived from the same lidar and USDA NAIP aerial imagery.</p>
+  <p>Building outlines and paths: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>, available under the Open Database License. Campus terrain, roof heights and trees: derived from the 2020 Santa Clara County lidar survey, U.S. Geological Survey. Surrounding terrain: USGS 3D Elevation Program. Surrounding ground image, roof colours and ground cover: USDA NAIP aerial imagery.</p><p>Outside the campus, footprints are mapped but most building heights, all roof shapes and the trees are approximate. Parked cars and parking stall lines are illustrative.</p>
   <p>Models, textures and sounds are original. Doors, windows and interiors are estimated except where a reference photo showed them. Built with Three.js (MIT) and Rapier (Apache-2.0); see the <a href="./THIRD_PARTY.txt" target="_blank">licence texts</a>.</p>
 </dialog>
 <pre id="dev" hidden></pre>
