@@ -76,12 +76,13 @@ const WIND = `#ifdef USE_INSTANCING
   vec3 ip = instanceMatrix[3].xyz; float hh = max(position.y, 0.); float sw = sin(wt * 1.3 + ip.x * .05 + ip.z * .04) + .5 * sin(wt * 2.9 + ip.x * .11);
   transformed.xz += vec2(.8,.45) * sw * .00045 * hh * hh; transformed += normal * sin(wt * 4.2 + position.x * 3.1 + position.y * 2.3 + ip.x) * .022 * smoothstep(1.,4.,hh);
 #endif`;
-const CAP = 420;
+/** pulls the painted leaves from lime towards the deeper greens of the photos */
+const LEAF = new THREE.Color(0.74, 0.86, 0.8), CAP = 420, VIEWS = [0, 0.5, 1, 1.45]; // radians above the horizon
 
 export class Forest {
   group = new THREE.Group(); arch: Arch[]; near: { leaf: THREE.InstancedMesh; wood: THREE.InstancedMesh }[] = []; far!: THREE.InstancedMesh;
   items: { x: number; y: number; z: number; h: number; r: number; a: number; q: number; t: number }[] = []; nearDist = 60; nearCount = 0; farMat!: THREE.ShaderMaterial;
-  private lp = V(1e9, 0, 0); private lf = V(0, 0, 0); private atlas!: THREE.WebGLRenderTarget;
+  private lp = V(1e9, 0, 0); private lf = V(0, 0, 0); private lm = false; private ln = -1; private shade: THREE.InstancedMesh[] = []; around: THREE.InstancedMesh | null = null; private atlas!: THREE.WebGLRenderTarget;
 
   constructor(m: Manifest, ter: Terrain, t: Tex, r: THREE.WebGLRenderer, dens: number) {
     this.arch = [conifer(3, 24, 3.6), conifer(11, 20, 3.4),
@@ -94,7 +95,7 @@ export class Forest {
     }
     const bark = new THREE.MeshLambertMaterial({ map: t.bark, vertexColors: true }), L: Record<string, THREE.MeshLambertMaterial> = {};
     for (const tex of ['needle', 'leaf_broad', 'leaf_small']) {
-      const mt = new THREE.MeshLambertMaterial({ map: t[tex], alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true });
+      const mt = new THREE.MeshLambertMaterial({ color: LEAF, map: t[tex], alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true });
       mt.onBeforeCompile = (s) => {
         s.uniforms.wt = wind; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float wt;').replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WIND);
         s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', SOFT_NORMAL);
@@ -107,72 +108,94 @@ export class Forest {
       leaf.setColorAt(0, new THREE.Color(1, 1, 1)); leaf.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: t[a.tex], alphaTest: 0.42, side: THREE.DoubleSide });
       this.group.add(leaf, wood); this.near.push({ leaf, wood });
     }
-    this.bake(r, t); this.buildFar(m);
+    this.bake(r, t); this.buildFar(); this.buildShade();
   }
 
-  /** renders each tree from the side into an atlas for distant billboards */
+  /** renders each tree from four heights into an atlas: one column per tree, one row per view angle */
   private bake(r: THREE.WebGLRenderer, t: Tex) {
-    const S = 256, n = this.arch.length, sc = new THREE.Scene(), d = new THREE.DirectionalLight(0xffffff, 1.9); d.position.set(0.4, 1.0, 0.75); sc.add(new THREE.HemisphereLight(0xffffff, 0x8f8f70, 1.75), d);
-    this.atlas = new THREE.WebGLRenderTarget(S * n, S * 2, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    const W = 224, Hh = 384, n = this.arch.length, k = VIEWS.length, sc = new THREE.Scene(), d = new THREE.DirectionalLight(0xffffff, 1.9); d.position.set(0.4, 1.0, 0.75); sc.add(new THREE.HemisphereLight(0xffffff, 0x8f8f70, 1.75), d);
+    this.atlas = new THREE.WebGLRenderTarget(W * n, Hh * k, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     const tone = r.toneMapping, cc = r.getClearColor(new THREE.Color()).clone(), ca = r.getClearAlpha();
     r.toneMapping = THREE.NoToneMapping; r.setRenderTarget(this.atlas); r.setClearColor(0x2a3818, 0); r.clear();
     const auto = r.autoClear; r.autoClear = false;
     this.arch.forEach((a, i) => {
-      const g = new THREE.Group(), lm = new THREE.MeshLambertMaterial({ map: t[a.tex], alphaTest: 0.4, side: THREE.DoubleSide, vertexColors: true });
+      const g = new THREE.Group(), lm = new THREE.MeshLambertMaterial({ color: LEAF, map: t[a.tex], alphaTest: 0.4, side: THREE.DoubleSide, vertexColors: true });
       lm.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', SOFT_NORMAL); };
       g.add(new THREE.Mesh(a.leaf, lm), new THREE.Mesh(a.wood, new THREE.MeshLambertMaterial({ map: t.bark, vertexColors: true }))); sc.add(g);
-      const w = a.R * 1.35, c = new THREE.OrthographicCamera(-w, w, a.H * 1.06, 0, -50, 50);
-      this.atlas.viewport.set(i * S, 0, S, S * 2); this.atlas.scissor.set(i * S, 0, S, S * 2); this.atlas.scissorTest = true; r.setRenderTarget(this.atlas); r.render(sc, c); sc.remove(g); lm.dispose();
+      VIEWS.forEach((v, j) => { // same framing as the billboard shader below
+        const w = a.R * 1.35, h = (a.H * 1.06 * Math.cos(v) + 2 * w * Math.sin(v)) / 2, c = new THREE.OrthographicCamera(-w, w, h, -h, 0, 200), mid = a.H * 0.53; c.position.set(0, mid + 100 * Math.sin(v), 100 * Math.cos(v)); c.lookAt(0, mid, 0);
+        this.atlas.viewport.set(i * W, j * Hh, W, Hh); this.atlas.scissor.set(i * W, j * Hh, W, Hh); this.atlas.scissorTest = true; r.setRenderTarget(this.atlas); r.render(sc, c);
+      });
+      sc.remove(g); lm.dispose();
     });
     r.autoClear = auto; r.setRenderTarget(null); r.toneMapping = tone; r.setClearColor(cc, ca);
   }
 
-  private buildFar(m: Manifest) {
-    const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0);
-    const cap = this.items.length + 900, info = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2); info.setUsage(THREE.DynamicDrawUsage); g.setAttribute('info', info);
+  private buildFar() {
+    const VS = VIEWS.map((v) => v.toFixed(4));
     this.farMat = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null }, tint: { value: new THREE.Color(1, 1, 1) }, n: { value: this.arch.length } }]), fog: true, side: THREE.DoubleSide,
-      vertexShader: `attribute vec2 info; varying vec2 vU; varying float vT; uniform float n;
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null }, tint: { value: new THREE.Color(1, 1, 1) }, sd: { value: V(0, 1, 0) } }]), fog: true, side: THREE.DoubleSide,
+      vertexShader: `attribute vec2 info; varying vec2 vU, vQ; varying float vT; varying vec3 vS; uniform vec3 sd;
       #include <fog_pars_vertex>
-      void main(){ vU = vec2((uv.x + info.x) / n, uv.y); vT = info.y; vec3 o = instanceMatrix[3].xyz; float sx = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz);
-        vec3 d = cameraPosition - o, rt = normalize(vec3(d.z, 0., -d.x)), p = o + rt * position.x * sx + vec3(0., position.y * sy, 0.); vec4 mvPosition = viewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * mvPosition;
+      void main(){ vec3 o = instanceMatrix[3].xyz; float w = instanceMatrix[0].x, hh = instanceMatrix[1].y; vec3 mid = o + vec3(0., hh * .5, 0.), d = normalize(cameraPosition - mid);
+        // nearest baked view angle, with a little per-tree variation so a whole grove never switches at once
+        float el = asin(clamp(d.y, 0., 1.)) + (fract(o.x * .37 + o.z * .61) - .5) * .14, row = el < ${((VIEWS[0] + VIEWS[1]) / 2).toFixed(4)} ? 0. : el < ${((VIEWS[1] + VIEWS[2]) / 2).toFixed(4)} ? 1. : el < ${((VIEWS[2] + VIEWS[3]) / 2).toFixed(4)} ? 2. : 3.;
+        float v = row < .5 ? ${VS[0]} : row < 1.5 ? ${VS[1]} : row < 2.5 ? ${VS[2]} : ${VS[3]}; float h = hh * cos(v) + w * sin(v);
+        vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); float fl = length(d.xz); vec3 rt = fl > .08 ? vec3(d.z, 0., -d.x) / fl : camR, up = normalize(cross(d, rt));
+        if (row < .5) { up = vec3(0., 1., 0.); } else mid += d * w * .3;
+        vU = vec2((uv.x + info.x) / ${this.arch.length}., (uv.y + row) / ${VIEWS.length}.); vQ = uv * 2. - 1.; vT = info.y; vS = vec3(dot(sd, rt), dot(sd, up), dot(sd, d));
+        vec4 mvPosition = viewMatrix * vec4(mid + rt * position.x * w + up * (position.y - .5) * h, 1.); gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-      fragmentShader: `uniform sampler2D map; uniform vec3 tint; varying vec2 vU; varying float vT;
+      fragmentShader: `uniform sampler2D map; uniform vec3 tint; varying vec2 vU, vQ; varying float vT; varying vec3 vS;
       #include <fog_pars_fragment>
-      void main(){ vec4 c = texture2D(map, vU); if (c.a < .38) discard; gl_FragColor = vec4(c.rgb / max(c.a, .6) * vT * tint, 1.);
+      void main(){ vec4 c = texture2D(map, vU); if (c.a < .38) discard; vec3 n = vec3(vQ * .8, sqrt(max(0., 1. - dot(vQ, vQ) * .6))); float l = .78 + .42 * smoothstep(-.5, 1., dot(normalize(n), vS)); gl_FragColor = vec4(c.rgb / max(c.a, .6) * vT * tint * l, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
     });
-    this.farMat.uniforms.map.value = this.atlas.texture; this.far = new THREE.InstancedMesh(g, this.farMat, cap); this.far.frustumCulled = false; this.group.add(this.far);
-    // artistic filler: neighbourhood tree belt beyond the mapped window, so the horizon is not empty
-    const r = rng(4), w = m.window;
-    for (let i = 0; i < 850; i++) {
-      const q = r() * 6.283, x = Math.cos(q), z = Math.sin(q), k = Math.min((x > 0 ? w.e : -w.w) / Math.abs(x), (z > 0 ? -w.s : w.n) / Math.abs(z)) + 10 + r() * r() * 420;
-      this.items.push({ x: x * k, z: z * k, y: -2, h: 7 + r() * 9, r: 4 + r() * 3, a: r() < 0.25 ? 0 : 2, q: 0, t: 0.7 + r() * 0.3 });
-    }
+    this.farMat.uniforms.map.value = this.atlas.texture; this.far = this.cards(this.items.length); this.group.add(this.far);
+  }
+  private cards(cap: number) {
+    const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0); const info = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2); info.setUsage(THREE.DynamicDrawUsage); g.setAttribute('info', info);
+    const m = new THREE.InstancedMesh(g, this.farMat, cap); m.frustumCulled = false; m.count = 0; return m;
+  }
+  /** neighbourhood trees beyond the surveyed window: x, z, ground, height (decimetres), conifer flag */
+  addSurroundings(t: Int16Array) {
+    const n = t.length / 5, m = this.cards(n), info = m.geometry.getAttribute('info') as THREE.InstancedBufferAttribute, M = new THREE.Matrix4(), R = rng(17);
+    for (let i = 0; i < n; i++) { const h = t[i * 5 + 3] / 10, k = t[i * 5 + 4], dark = k && R() < 0.4, a = dark ? (R() < 0.5 ? 0 : 1) : 2 + Math.floor(R() * 3), w = dark ? h * 0.42 : h * (0.95 + R() * 0.35); M.makeScale(w, h, 1).setPosition(t[i * 5] / 10, t[i * 5 + 2] / 10 - 0.3, t[i * 5 + 1] / 10); m.setMatrixAt(i, M); info.setXY(i, a, 0.95 + R() * 0.3); }
+    m.count = n; m.computeBoundingSphere(); this.around = m; this.group.add(m);
+  }
+  /** simple crowns that only draw into the shadow map, so every tree shades the ground at any distance */
+  private buildShade() {
+    const mat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), cone = new THREE.ConeGeometry(0.92, 0.94, 7); cone.translate(0, 0.53, 0); const ball = new THREE.IcosahedronGeometry(1, 1), p = ball.getAttribute('position') as THREE.BufferAttribute, r = rng(6);
+    const seen = new Map<string, number>(); for (let i = 0; i < p.count; i++) { const k = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`; let s = seen.get(k); if (!s) seen.set(k, (s = 0.72 + r() * 0.34)); p.setXYZ(i, p.getX(i) * s, 0.62 + p.getY(i) * s * 0.38, p.getZ(i) * s); }
+    this.shade = [cone, ball].map((g) => { const m = new THREE.InstancedMesh(g, mat, this.items.length); m.castShadow = true; m.frustumCulled = false; m.count = 0; this.group.add(m); return m; });
   }
 
-  /** re-sorts trees into full meshes and billboards when the view has changed enough; true when shadows need a redraw */
-  update(cam: THREE.Camera, p: THREE.Vector3, force = false) {
-    const f = cam.getWorldDirection(new THREE.Vector3());
-    if (!force && this.lp.distanceToSquared(p) < 4 && this.lf.dot(f) > 0.985) return false;
-    this.lp.copy(p); this.lf.copy(f);
+  /** Re-sorts trees into full meshes and billboards when the view has changed enough; true when shadows need a redraw.
+   *  `map` keeps every tree as a billboard whatever the camera faces, because the aerial view turns freely. */
+  update(cam: THREE.Camera, p: THREE.Vector3, force = false, map = false) {
+    const f = cam.getWorldDirection(new THREE.Vector3()), step = map ? (this.nearDist ? 12 : 1e6) : 2;
+    if (!force && this.lm === map && this.ln === this.nearDist && this.lp.distanceToSquared(p) < step * step && (map || this.lf.dot(f) > 0.985)) return false;
+    this.lp.copy(p); this.lf.copy(f); this.lm = map; this.ln = this.nearDist;
     const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const s = new THREE.Sphere(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), I = new THREE.Quaternion(), Y = V(0, 1, 0), P = V(0, 0, 0), S = V(1, 1, 1), col = new THREE.Color();
-    const cnt = this.arch.map(() => 0), info = this.far.geometry.getAttribute('info') as THREE.InstancedBufferAttribute; let nf = 0;
+    const cnt = this.arch.map(() => 0), info = this.far.geometry.getAttribute('info') as THREE.InstancedBufferAttribute, ns = [0, 0]; let nf = 0;
     for (const t of this.items) {
-      const d = Math.hypot(t.x - p.x, t.z - p.z), A = this.arch[t.a]; s.center.set(t.x, t.y + t.h / 2, t.z); s.radius = t.h * 0.62 + t.r + (d < 100 ? 6 : 1); const vis = fr.intersectsSphere(s);
+      const d = Math.hypot(t.x - p.x, t.z - p.z), A = this.arch[t.a]; s.center.set(t.x, t.y + t.h / 2, t.z); s.radius = t.h * 0.62 + t.r + (d < 100 ? 6 : 1); const vis = map || fr.intersectsSphere(s);
       if (d < this.nearDist && cnt[t.a] < CAP) { // trees behind the camera are kept nearby because their shadows may be visible
         if (!vis && d > 45) continue;
         const i = cnt[t.a]++, n = this.near[t.a]; M.compose(P.set(t.x, t.y, t.z), Q.setFromAxisAngle(Y, t.q), S.set(t.r / A.R, t.h / A.H, t.r / A.R));
-        n.leaf.setMatrixAt(i, M); n.wood.setMatrixAt(i, M); n.leaf.setColorAt(i, col.setRGB(t.t * 1.02, t.t, t.t * 0.95));
-      } else if (vis) { M.compose(P.set(t.x, t.y, t.z), I, S.set(t.r * 2.7, t.h * 1.06, 1)); this.far.setMatrixAt(nf, M); info.setXY(nf, t.a, t.t); nf++; }
+        n.leaf.setMatrixAt(i, M); n.wood.setMatrixAt(i, M); n.leaf.setColorAt(i, col.setRGB(t.t * 1.02, t.t, t.t * 0.95)); continue;
+      }
+      if (map || d < 130) { const k = t.a < 2 ? 0 : 1; this.shade[k].setMatrixAt(ns[k]++, M.compose(P.set(t.x, t.y, t.z), Q.setFromAxisAngle(Y, t.q), S.set(t.r, t.h, t.r))); }
+      if (vis) { M.compose(P.set(t.x, t.y, t.z), I, S.set(t.r * 2.7, t.h * 1.06, 1)); this.far.setMatrixAt(nf, M); info.setXY(nf, t.a, t.t); nf++; }
     }
     this.nearCount = cnt.reduce((a, b) => a + b, 0);
     this.near.forEach((n, i) => { n.leaf.count = n.wood.count = cnt[i]; n.leaf.instanceMatrix.needsUpdate = n.wood.instanceMatrix.needsUpdate = true; n.leaf.instanceColor!.needsUpdate = true; });
+    this.shade.forEach((m, i) => { m.count = ns[i]; m.instanceMatrix.needsUpdate = true; });
     this.far.count = nf; this.far.instanceMatrix.needsUpdate = true; info.needsUpdate = true; return true;
   }
 }
