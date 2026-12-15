@@ -23,7 +23,7 @@ Production build: `npm run build`, then `npm run preview` (http://localhost:4173
 | M | switch between map and walking |
 | Arrows or WASD, Q/E, +/− | move, turn, zoom |
 
-Add a building to the address to link to it, for example `#Library`. Without WebGL a flat 2D map opens instead, with the same search and routes; `?2d` forces it.
+Use **Share** on a place card, or add `?place=` to the address, for example `?place=campus-center`, to link to a place. Older `#Library` links still work. The sun button sets one of eight times of day, from early morning to night. Without WebGL a flat 2D map opens instead, with the same search and routes; `?2d` forces it.
 
 ## Walking
 | | |
@@ -49,6 +49,7 @@ npm run lint
 npm test                 # geography, routing, physics
 npm run test:map         # map, search, directions, phone, 2D fallback
 npm run test:browser     # walking, bike, touch
+npm run test:descent     # flights into walking mode stay out of trees and walls
 # both browser tests need npm run build and npm run preview, and use installed Chrome
 ```
 
