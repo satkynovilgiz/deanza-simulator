@@ -15,14 +15,29 @@ export async function loadTextures(base: string, aniso: number, done: () => void
 export const wind = { value: 0 };
 /** 0 by day, 1 at night: lit windows and lamps. Set by the sky. */
 export const glow = { value: 0 };
-/** adds warm light to some windows after dark; each window-sized cell is on or off, so floors and offices differ */
+/** how bright the generic rooms behind the glass look by day; set by the sky */
+export const interior = { value: 0.3 };
+/** Architectural glass: real reflections from the environment, plus a cheap fake room behind each pane (interior mapping) so windows are not flat black.
+ *  Rooms are generic (a back wall, floor, ceiling and sometimes blinds); they do not claim anything about the real interiors. After dark some rooms are lit. */
 function litWindows(mat: THREE.MeshStandardMaterial) {
   mat.onBeforeCompile = (s) => {
-    s.uniforms.glow = glow;
+    s.uniforms.glow = glow; s.uniforms.inside = interior;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform float glow;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      if (glow > 0.) { vec3 cell = floor(vWp / vec3(2.6, 3.6, 2.6)); float h = fract(sin(dot(cell, vec3(12.99, 78.23, 37.72))) * 43758.55);
-        totalEmissiveRadiance += vec3(1., .66, .34) * step(.4, h) * glow * (.22 + .45 * fract(h * 7.3)); }`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform float glow, inside;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      {
+        vec3 V = normalize(vWp - cameraPosition), N = normalize(cross(dFdx(vWp), dFdy(vWp))); if (dot(N, V) > 0.) N = -N;
+        vec3 T = abs(N.y) > .9 ? vec3(1., 0., 0.) : normalize(cross(vec3(0., 1., 0.), N));
+        vec2 room = vec2(3.2, 3.6), g = vec2(dot(vWp, T), vWp.y), cid = floor(g / room), loc = g / room - cid;
+        float h = fract(sin(dot(cid, vec2(12.99, 78.23)) + dot(floor(vWp.xz / 37.), vec2(3.1, 7.7))) * 43758.55);
+        // follow the view ray to a back wall 3.5–5.5 m in; where it leaves the room first it meets the floor, ceiling or a side wall
+        float ci = max(dot(V, -N), .12), D = 3.5 + 2. * h; vec3 P = vWp + V * (D / ci); vec2 b = vec2(dot(P, T), P.y) / room - cid;
+        vec3 wall = mix(vec3(.56, .54, .5), vec3(.43, .46, .5), fract(h * 3.7)), c = wall;
+        if (b.y < 0.) c = vec3(.17, .15, .14); else if (b.y > 1.) c = vec3(.72, .72, .7) * (.8 + .2 * step(.5, fract(b.x * 2.))); else if (b.x < 0. || b.x > 1.) c = wall * .72;
+        // some rooms have blinds partly down, as office windows do
+        float bl = step(.62, fract(h * 13.7)) * (.25 + .6 * fract(h * 5.1)); if (loc.y > 1. - bl) c = vec3(.8, .78, .72) * (.85 + .15 * step(.5, fract(loc.y * 22.)));
+        float F = .04 + .96 * pow(1. - ci, 5.), lit = step(.4, h) * glow;
+        totalEmissiveRadiance += c * (1. - F) * (inside * (.75 + .5 * fract(h * 9.1)) + lit * vec3(1., .7, .4) * (.35 + .5 * fract(h * 7.3)));
+      }`);
   };
   return mat;
 }
@@ -32,7 +47,7 @@ export function buildingMaterials(t: Tex): Record<Mat, THREE.MeshStandardMateria
     stucco: new THREE.MeshStandardMaterial({ color: new THREE.Color(1.18, 1.14, 1.1), map: rep(t.stucco, 0.4), normalMap: rep(t.stucco_n, 0.6), normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.95, vertexColors: true }),
     tile: new THREE.MeshStandardMaterial({ map: t.tile, normalMap: t.tile_n, roughness: 0.88, vertexColors: true }),
     plain: new THREE.MeshStandardMaterial({ roughness: 0.75, vertexColors: true }),
-    glass: litWindows(new THREE.MeshStandardMaterial({ color: 0x27302f, roughness: 0.07, metalness: 0.25, envMapIntensity: 1.1 })),
+    glass: litWindows(new THREE.MeshStandardMaterial({ color: 0x07090a, roughness: 0.05, metalness: 0, envMapIntensity: 1.15 })),
     slats: new THREE.MeshStandardMaterial({ color: new THREE.Color(1.9, 1.85, 1.8), map: t.slats, roughness: 0.85, vertexColors: true }),
     panel: new THREE.MeshStandardMaterial({ color: 0x1c2f4d, roughness: 0.22, metalness: 0.35, envMapIntensity: 0.9 }),
     concrete: new THREE.MeshStandardMaterial({ map: rep(t.concrete, 1 / 3), roughness: 0.95, vertexColors: true }),
@@ -56,7 +71,9 @@ export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: 
       #define TX(t, k) textureGrad(t, p * (k), gx * (k), gy * (k)).rgb
       if (a.r + a.g > .08) rag = (TX(tM, .9).g - .3) * .55;
       #endif
-      float bed = smoothstep(.40, .60, a.g + rag * .5), lawn = smoothstep(.42, .58, a.r + rag * .6), soft = max(bed, lawn);
+      // edges: an antialiased threshold whose width follows the pixel footprint, so a lawn edge is sharp up close and does not shimmer from the air
+      float vb = a.g + rag * .5, vl = a.r + rag * .6, wb = clamp(fwidth(vb) * .75, .012, .1), wl = clamp(fwidth(vl) * .75, .012, .1);
+      float bed = smoothstep(.5 - wb, .5 + wb, vb), lawn = smoothstep(.5 - wl, .5 + wl, vl), soft = max(bed, lawn);
       float off = aOn * (1. - texture2D(mask, q).r); vec3 col = vec3(.4);
       if (soft < .99) { // sample only the surfaces present at this pixel
         float as = smoothstep(.38, .62, a.b), pv = smoothstep(.45, .55, b.g); vec2 e = p - vec2(7.05, -5.0); vec2 d1 = abs(e) - vec2(17.25, 14.6); float band = max(d1.x, d1.y);
@@ -72,6 +89,16 @@ export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: 
       if (lawn > .01) { vec3 gr = mix(TX(tG, 1. / 2.1), TX(tG, 1. / 7.3), .35) * mix(vec3(1.12,1.02,.78), vec3(.92,1.04,.9), smoothstep(.55,.85,mac)) * vec3(.92,.96,1.02);
         // irrigated lawns in August are a muted green with straw-coloured patches where the sprinklers miss, not a uniform lawn green
         float gl = dot(gr, vec3(.3,.59,.11)); gr = mix(vec3(gl), gr, .8) * .94; gr = mix(gr, vec3(gl * 1.3, gl * 1.16, gl * .74), .38 * smoothstep(.42, .12, mac)); col = mix(col, gr, lawn); }
+      #ifndef FAR_GROUND
+      // Concrete mow curb round lawns, as along the quad's walks: distance to the lawn edge in metres from the mask's gradient (a cheap signed distance)
+      if (abs(vl - .5) < .3) {
+        vec2 ox = vec2(.45 * win.z, 0.), oy = vec2(0., .45 * win.w); vec2 gv = vec2(texture2D(s1, q + ox).r - texture2D(s1, q - ox).r, texture2D(s1, q + oy).r - texture2D(s1, q - oy).r) / .9;
+        float d = (vl - .5) / max(length(gv), .06), aw = fwidth(d) * .7 + .004; // > 0 inside the lawn
+        float curb = smoothstep(-.17 - aw, -.17 + aw, d) * (1. - smoothstep(-aw, aw, d)) * (1. - bed * (1. - lawn));
+        col = mix(col, TX(tC, 1. / 3.) * vec3(1.2, 1.18, 1.13), curb * .9);
+        col *= 1. - .2 * smoothstep(-aw, aw, d) * (1. - smoothstep(.04, .16, d)); // grass shaded where it meets the curb
+      }
+      #endif
       col *= .70 + .42 * mac; if (off > .01) col = mix(col, texture2D(around, vec2(p.x + 1800., 1800. - p.y) / 3600.).rgb, off); diffuseColor.rgb *= col;`);
   };
   if (far) { mat.defines = { FAR_GROUND: '' }; mat.customProgramCacheKey = () => 'far-ground'; }

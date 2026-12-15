@@ -12,6 +12,7 @@
     "test:browser": "node tests/browser/walk.mjs",
     "test:map": "node tests/browser/map.mjs",
     "test:descent": "node tests/browser/descent.mjs",
+    "test:phase4": "node tests/browser/phase4.mjs",
     "map:import": ".venv\\Scripts\\python tools\\fetch_lidar.py && .venv\\Scripts\\python tools\\rasterize.py && npm run map:build",
     "map:build": ".venv\\Scripts\\python tools\\build_world.py",
     "map:context": ".venv\\Scripts\\python tools\\fetch_context.py && .venv\\Scripts\\python tools\\build_context.py",

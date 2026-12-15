@@ -78,3 +78,12 @@ summary { min-height: 40px; cursor: pointer; padding-top: 8px; }
 #scale i { display: block; height: 6px; border: 2px solid #1d2730; border-top: 0; box-shadow: 0 1px 0 #ffffffc0; }
 body:not([data-mode=map]) #scale, .placed #scale, .listing #scale { display: none; }
 @media (max-width: 720px) { #scale { bottom: 104px; } }
+
+/* campus tour: an optional control, never started on its own */
+#tourbtn { position: fixed; z-index: 3; left: var(--side); bottom: 58px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--card); box-shadow: 0 1px 2px #0d1a2633, 0 4px 18px #0d1a2626; font-weight: 600; }
+body:not([data-mode=map]) #tourbtn, .placed #tourbtn, .listing #tourbtn, .touring #tourbtn { display: none; }
+#tour { position: fixed; z-index: 4; left: 50%; bottom: 24px; transform: translateX(-50%); width: min(560px, calc(100vw - 32px)); padding: 14px 16px; background: var(--card); border-radius: var(--r); box-shadow: 0 1px 2px #0d1a2633, 0 4px 18px #0d1a2626; }
+#tour h2 { margin: 2px 0 4px; font-size: 18px; } #tour p { margin: 0 0 6px; } #tour .step { font-size: 12px; font-weight: 600; opacity: .7; } #tour .fine { font-size: 11px; opacity: .7; }
+#tour .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } #tour .acts button { min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #0d1a2626; background: none; } #tour .acts .primary { background: #8c1d2c; color: #fff; border-color: transparent; }
+.touring #place, .touring #scale { display: none; }
+@media (max-width: 720px) { #tourbtn { bottom: 140px; } #tour { bottom: calc(12px + env(safe-area-inset-bottom)); } .touring #modes { display: none; } }

@@ -26,6 +26,11 @@ class G {
     }
     for (let i = 0; i < k; i++) this.i.push(s + i, s + i + 1, s + k + 1 + i, s + i + 1, s + k + 2 + i, s + k + 1 + i);
   }
+  /** widening at the foot of a trunk and a few roots running into the ground, so the trunk does not stand on the surface like a pole */
+  flare(r: number, seed: number, roots = 5) {
+    const q = rng(seed); this.tube(V(0, -0.35, 0), V(0, r * 1.6, 0), r * 1.75, r * 1.02, 10);
+    for (let i = 0; i < roots; i++) { const a = (i / roots) * 6.28 + q() * 0.8, L = r * (2.2 + q() * 1.6); this.tube(V(Math.cos(a) * r * 0.5, r * 0.55, Math.sin(a) * r * 0.5), V(Math.cos(a) * L, -0.12, Math.sin(a) * L), r * 0.42, r * 0.08, 5); }
+  }
   geo() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
@@ -35,7 +40,7 @@ class G {
 
 function conifer(seed: number, H: number, R: number): Arch {
   const r = rng(seed), leaf = new G(), wood = new G(), base = H * 0.1, lv = 30;
-  wood.tube(V(0, -0.4, 0), V(0, H * 0.45, 0), 0.55, 0.32, 9); wood.tube(V(0, H * 0.45, 0), V(0, H * 0.97, 0), 0.32, 0.04);
+  wood.flare(0.55, seed, 6); wood.tube(V(0, -0.4, 0), V(0, H * 0.45, 0), 0.55, 0.32, 9); wood.tube(V(0, H * 0.45, 0), V(0, H * 0.97, 0), 0.32, 0.04);
   for (let l = 0; l < lv; l++) {
     const t = l / (lv - 1), y = base + (H - base) * t ** 0.92, rad = R * (1 - t) ** 0.8 * (0.82 + 0.34 * r()) + 0.3, n = t > 0.85 ? 4 : 6, q0 = r() * 6.28;
     for (let i = 0; i < n; i++) {
@@ -52,7 +57,7 @@ function conifer(seed: number, H: number, R: number): Arch {
 
 function broad(seed: number, H: number, R: number, lobes: number, cards: number, size: number, tex: string, trunk = 0.3): Arch {
   const r = rng(seed), leaf = new G(), wood = new G(), y0 = H * trunk, cy = H * (trunk * 0.75 + 1) * 0.5 + H * 0.06, tr = 0.05 * R + 0.04, top = V(0.06 * R, y0, 0.03 * R);
-  wood.tube(V(0, -0.3, 0), top, tr * 1.35, tr * 0.95, 9);
+  if (H > 4) wood.flare(tr * 1.35, seed); wood.tube(V(0, -0.3, 0), top, tr * 1.35, tr * 0.95, 9);
   const C: { c: THREE.Vector3; s: number }[] = [];
   for (let i = 0; i < lobes; i++) {
     const q = i * 2.4 + r(), f = Math.sqrt((i + 0.5) / lobes), rr = R * 0.66 * f;

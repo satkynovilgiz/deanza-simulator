@@ -7,7 +7,7 @@ import type { Collider, Sign } from './buildings';
 import { wind } from './materials';
 
 export const FOUNTAIN = { e: 2.0, n: 4.0 }, FLAGPOLE = { e: 23.7, n: -2.7 };
-export interface Props { group: THREE.Group; update(dt: number): void; labels: { text: string; x: number; y: number; z: number }[] }
+export interface Props { group: THREE.Group; update(dt: number): void; /** jet animation that skips work when it cannot be seen */ jetUpdate(dt: number, view?: { frustum: THREE.Frustum; eye: THREE.Vector3 }): boolean; labels: { text: string; x: number; y: number; z: number }[] }
 
 export function signMesh(s: Sign) {
   const letters = s.kind === 'letters', c = document.createElement('canvas'), x = c.getContext('2d')!, font = `${letters ? 700 : 600} 92px ${letters ? 'Georgia, serif' : 'Arial, sans-serif'}`, sp = letters ? 14 : 2;
@@ -41,18 +41,36 @@ export function buildProps(m: Manifest, ter: Terrain, M: Mesher, col: Collider[]
   prism(star, 0.3, top, 'concrete', 0xb9d0c0, false, true); M.poly('concrete', star.map((p) => [p[0], 0.34, -p[1]]), 0x7fb8ac);
   const b0 = ring(F.e, F.n, 2.45, 24), b1 = ring(F.e, F.n, 2.1, 24); prism(b0, 0.3, 1.02, 'concrete', 0xf5ead2, false); annulus(b0, b1, 1.02, 0xfff4de); prism(b1, 0.5, 1.02, 'concrete', 0xcfdccb, false, true); prism(ring(F.e, F.n, 0.62, 16), 0.5, 1.3, 'concrete', 0xf3e7cd);
   cbox(F.e, F.n, 0, top, 6, 6); cbox(F.e, F.n, 0, 1.3, 2.45, 2.45); labels.push({ text: 'Main Quad fountain', x: F.e, y: 3, z: -F.n });
-  const waterMat = new THREE.MeshStandardMaterial({ color: 0x4f9c96, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.78 });
+  // Water: one opaque-looking but blended sheet per pool. Small overlapping wave sets perturb the normal (the environment map then gives Fresnel sky reflections);
+  // rings spread from where the jet falls; the floor shows through more where the view is steep, with soft caustics; colour from the 2018 plaza photo (teal over a greenish floor).
+  const waterMat = new THREE.MeshStandardMaterial({ color: 0x2b7774, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.9, envMapIntensity: 1.05, depthWrite: false });
   waterMat.onBeforeCompile = (s) => {
-    s.uniforms.wt = wind;
+    s.uniforms.wt = wind; s.uniforms.fc = { value: new THREE.Vector2(F.e, -F.n) };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = (modelMatrix * vec4(position,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; uniform float wt;').replace('#include <normal_fragment_maps>', `vec2 q = vP.xz; float a = cos(q.x*5.1+wt*1.9+sin(q.y*3.+wt)), b = cos(q.y*5.7-wt*1.6+sin(q.x*3.7-wt*1.2));
-      normal = normalize(normal + (viewMatrix * vec4(a*.06 + .03*cos(q.x*17.+wt*5.), 0., b*.06+ .03*cos(q.y*19.-wt*4.), 0.)).xyz);`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; uniform float wt; uniform vec2 fc;')
+      .replace('#include <normal_fragment_maps>', `vec2 q = vP.xz; vec2 g = vec2(0.);
+      // four wave trains at different scales and headings; derivatives of sums of sines
+      g += vec2(.8, .6) * cos(dot(q, vec2(.8, .6)) * 4.1 + wt * 1.7) * .05; g += vec2(-.5, .87) * cos(dot(q, vec2(-.5, .87)) * 6.3 - wt * 2.1) * .035;
+      g += vec2(.17, -.98) * cos(dot(q, vec2(.17, -.98)) * 11.7 + wt * 3.3) * .022; g += vec2(-.94, -.34) * cos(dot(q, vec2(-.94, -.34)) * 17.9 - wt * 4.4) * .014;
+      // rings from the jet's splash, fading with distance
+      float rd = length(q - fc); g += normalize(q - fc + 1e-4) * cos(rd * 9. - wt * 6.) * .05 * exp(-rd * .55);
+      normal = normalize(normal + (viewMatrix * vec4(g.x, 0., g.y, 0.)).xyz * 2.2);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { vec3 V = normalize(cameraPosition - vP); float steep = clamp(V.y, 0., 1.);
+        // floor seen through the water: brighter caustic web when looking down, hidden by reflection at grazing angles
+        vec2 c = vP.xz * 2.3; float k = abs(sin(c.x + sin(c.y * 1.3 + wt * .9))) * abs(sin(c.y * .9 + sin(c.x * 1.1 - wt * .8)));
+        totalEmissiveRadiance += vec3(.16, .26, .22) * pow(1. - k, 6.) * steep * steep * .55; }`);
   };
-  const water = (poly: P2[], h: number, mat: THREE.Material = waterMat) => { const g = new THREE.ShapeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(...p)))); g.rotateX(-Math.PI / 2); const w = new THREE.Mesh(g, mat); w.position.y = h; w.receiveShadow = true; group.add(w); };
+  const water = (poly: P2[], h: number, mat: THREE.Material = waterMat) => { const g = new THREE.ShapeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(...p)))); g.rotateX(-Math.PI / 2); const w = new THREE.Mesh(g, mat); w.position.y = h; w.receiveShadow = true; w.renderOrder = 3; group.add(w); return w; };
   water(star, 0.66); water(b1, 0.94);
-  const N = 220, jr = rng(2), J = Array.from({ length: N }, () => ({ t: jr() * 0.7, q: jr() * 6.28, v: 0.5 + jr() * 0.6, u: 3.4 + jr() * 0.8 }));
-  const jet = new THREE.InstancedMesh(new THREE.SphereGeometry(0.028, 5, 4), new THREE.MeshStandardMaterial({ color: 0xeaf6f8, roughness: 0.15, transparent: true, opacity: 0.7 }), N);
-  jet.position.set(F.e, 1.3, -F.n); jet.instanceMatrix.setUsage(THREE.DynamicDrawUsage); jet.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 3); group.add(jet);
+  // Jet: the 2018 photo shows one narrow white column rising from the centre pedestal, roughly 1.5 m. Drops rise in a tight bundle and fall back into the inner basin.
+  const N = 260, jr = rng(2), J = Array.from({ length: N }, () => ({ t: jr() * 1.2, q: jr() * 6.28, v: 0.04 + jr() * 0.3, u: 4.9 + jr() * 0.8, s: 0.7 + jr() * 0.6 }));
+  const jet = new THREE.InstancedMesh(new THREE.SphereGeometry(0.03, 5, 4), new THREE.MeshStandardMaterial({ color: 0xf2fbfc, roughness: 0.1, transparent: true, opacity: 0.75, depthWrite: false }), N);
+  jet.position.set(F.e, 1.3, -F.n); jet.instanceMatrix.setUsage(THREE.DynamicDrawUsage); jet.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, 0), 2.2); jet.renderOrder = 4; group.add(jet);
+  // a soft core so the column reads as continuous water rather than beads
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.07, 1.45, 8, 1, true).translate(0, 0.72, 0), new THREE.MeshBasicMaterial({ color: 0xe9f6f8, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide }));
+  core.position.copy(jet.position); core.renderOrder = 4; group.add(core);
+  const jetSphere = new THREE.Sphere(new THREE.Vector3(F.e, 2.1, -F.n), 2.6);
 
   // ---- flagpole with the stepped stucco pier seen in the panorama
   const P = FLAGPOLE, py = y(P.e, P.n), f = new Frame(M, [P.e, P.n], 1, 0);
@@ -141,6 +159,12 @@ export function buildProps(m: Manifest, ter: Terrain, M: Mesher, col: Collider[]
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(fu, 2)); g.setIndex(fi); g.computeVertexNormals();
     group.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: ct, transparent: true, opacity: 0.75, alphaTest: 0.15, side: THREE.DoubleSide })));
   }
-  const X = new THREE.Matrix4();
-  return { group, labels, update(dt) { J.forEach((j, i) => { j.t += dt; const T = (2 * j.u) / 9.8; if (j.t > T) j.t %= T; X.makeTranslation(Math.cos(j.q) * j.v * j.t, j.u * j.t - 4.9 * j.t * j.t, Math.sin(j.q) * j.v * j.t); jet.setMatrixAt(i, X); }); jet.instanceMatrix.needsUpdate = true; } };
+  const X = new THREE.Matrix4(), S = new THREE.Vector3(), Q = new THREE.Quaternion(), U = new THREE.Vector3(0, 1, 0), D = new THREE.Vector3();
+  /** animates the jet only while it is on screen and near enough to see drops; returns true when it moved */
+  const jetUpdate = (dt: number, view?: { frustum: THREE.Frustum; eye: THREE.Vector3 }) => {
+    const on = !view || (view.frustum.intersectsSphere(jetSphere) && view.eye.distanceTo(jetSphere.center) < 140); jet.visible = core.visible = !view || view.eye.distanceTo(jetSphere.center) < 260; if (!on) return false;
+    J.forEach((j, i) => { j.t += dt; const T = (2 * j.u) / 9.8 + 0.05; if (j.t > T) j.t %= T; const vy = j.u - 9.8 * j.t; D.set(Math.cos(j.q) * j.v, vy, Math.sin(j.q) * j.v).normalize(); Q.setFromUnitVectors(U, D); S.set(j.s, j.s * (1 + Math.min(2.5, Math.abs(vy) * 0.45)), j.s); X.compose(D.set(Math.cos(j.q) * j.v * j.t, Math.max(-0.35, j.u * j.t - 4.9 * j.t * j.t), Math.sin(j.q) * j.v * j.t), Q, S); jet.setMatrixAt(i, X); });
+    jet.instanceMatrix.needsUpdate = true; return true;
+  };
+  return { group, labels, jetUpdate, update(dt) { jetUpdate(dt); } };
 }

@@ -14,6 +14,8 @@ import { IDLE, Player } from './sim/player';
 import { loadLook, openCustomizer } from './ui/customize';
 import { DevView } from './ui/dev';
 import { Explorer } from './ui/explorer';
+import { STOPS, TourState, type TourEvent } from './ui/tour';
+import { infoFor } from './places';
 import { startFlat } from './ui/flat';
 import { CampusMap } from './ui/map';
 import { CampusBuilder } from './world/buildings';
@@ -22,6 +24,7 @@ import { centroid, parseManifest, pointInPoly, type P2 } from './world/data';
 import { buildingMaterials, groundMaterial, loadTextures, wind } from './world/materials';
 import { buildProps, FOUNTAIN, signMesh } from './world/props';
 import { grandstand, parking, sports } from './world/site';
+import { crownOf, ViewCache, type Crown, type Solid } from './map3d/viewpoint';
 import { Sky, TIME_NAMES, type TimeKey } from './world/sky';
 import { Terrain } from './world/terrain';
 import { Forest, Undergrowth } from './world/trees';
@@ -110,8 +113,9 @@ async function boot() {
   const hoverFx = new Highlight(0xffffff, 0.2, 0.7), pickFx = new Highlight(0x2f8bff, 0.3, 1.1), matchFx = new Highlight(0xffb326, 0.28, 0.9); scene.add(matchFx.group, hoverFx.group, pickFx.group);
   const w = m.window, under3d = (x: number, y: number) => (x < 0 ? null : (labels.at(x, y) ?? pickBuilding(cam.position, orbit.ray(x, y), named)?.id ?? null));
   const orbit = new OrbitCamera(canvas, {
-    ground: (x, z) => ter.at(x, z), roof: (x, z) => nav.buildingAt(x, -z)?.top ?? -1e3, bounds: { w: w.w, e: w.e, n: -w.n, s: -w.s }, reducedMotion: () => S.reducedMotion, onStart: () => wake(),
+    ground: (x, z) => ter.at(x, z), roof: (x, z) => nav.buildingAt(x, -z)?.top ?? -1e3, bounds: { w: w.w, e: w.e, n: -w.n, s: -w.s }, reducedMotion: () => S.reducedMotion, onStart: () => { wake(); if (tour.on && !tour.paused) { tour.pause(); tourButtons(); } },
     onTap: (x, y) => { const id = under3d(x, y); ui.choose(placeOf(id), '', false); if (id) frameSelection(false); wake(); }, onHover: (x, y) => setHover(under3d(x, y)),
+    onDouble: (x, y) => { const id = under3d(x, y); if (!id || id.startsWith('area/') || !byId.has(id)) return false; ui.choose(placeOf(id), '', false); frameSelection(true); wake(); return true; },
   }, { ...OVERVIEW, dist: 2100, tilt: 0.62 });
   const items: LabelItem[] = named.map((x) => { const c = centroid(x.outline), k = rank(x); return { id: x.id, text: shortName(x), at: [c[0], Math.max(x.top, x.ridge ?? 0) + 2.5, -c[1]], rank: k, kind: kindOf(x), maxDist: k === 0 ? 3000 : k === 1 ? 1700 : 560 }; });
   for (const a of areas(m)) items.push({ id: `area/${a.name}`, text: a.name, at: [a.at[0], ter.at(a.at[0], -a.at[1]) + 2, -a.at[1]], rank: 1, kind: 'area', maxDist: 900 });
@@ -119,8 +123,15 @@ async function boot() {
   const setHover = (id: string | null) => { if (id !== null && !byId.has(id)) id = null; if (id === hover) return; hover = id; canvas.classList.toggle('over', !!id); hoverFx.set(id && id !== ui.selected?.id ? [byId.get(id)!] : []); wake(0.3); };
   /** brings the selected building into view; a click only moves the camera when the building is small on screen */
   const frameSelection = (always: boolean) => {
-    const p = ui.selected; if (!p?.b) return; const xs = p.b.outline.map((v) => v[0]), ys = p.b.outline.map((v) => v[1]), size = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), want = Math.min(520, Math.max(150, size * 3.1)); if (!always && orbit.cur.dist < want * 1.7) return;
-    orbit.flyTo(clearOfPanel({ x: p.at[0], z: -p.at[1], dist: want, az: orbit.cur.az, tilt: Math.max(0.85, Math.min(1.05, orbit.cur.tilt)) }));
+    const p = ui.selected; if (!p?.b) return; const v = viewOf(p); if (!always && orbit.cur.dist < v.pose.dist * 1.7) return;
+    orbit.flyTo(clearOfPanel(v.pose));
+  };
+  /** a viewpoint from which the building is least hidden by trees and other buildings; see map3d/viewpoint.ts */
+  const crowns: Crown[] = forest.items.map((t) => crownOf(t, t.a < 2)), viewCache = new ViewCache(), solids: Solid[] = m.buildings.map((x) => ({ id: x.id, outline: x.outline, floor: x.floor, top: Math.max(x.top, x.ridge ?? 0) }));
+  const viewOf = (p: Place, full = false) => {
+    const b = p.b!, phone = innerWidth <= 720 && !full, a = nav.approach(p), c = centroid(b.outline);
+    return viewCache.best({ b: { id: b.id, outline: b.outline, floor: b.floor, top: Math.max(b.top, b.ridge ?? 0) }, others: solids, crowns, ground: ter.at(c[0], -c[1]), az: orbit.cur.az, fov: orbit.fov,
+      aspect: full ? innerWidth / (innerHeight * 0.8) : phone ? innerWidth / (innerHeight * 0.54) : Math.max(0.6, (innerWidth - 380) / innerHeight), entrance: { dx: a[0] - c[0], dz: -(a[1] - c[1]), sure: nav.verified(p) } });
   };
   /** shifts a view so its subject sits in the part of the window the panel leaves free: the right on a desktop, the top on a phone */
   const clearOfPanel = (v: Pose): Pose => {
@@ -137,11 +148,32 @@ async function boot() {
     },
   });
 
+  // ---- optional guided tour: uses the landmark camera, waits at each stop, and pauses as soon as the user moves the map
+  const tour = new TourState(STOPS.length), tourEl = $('#tour'), tPause = $('#tpause');
+  const tourButtons = () => { tPause.textContent = tour.paused ? 'Resume' : 'Pause'; tPause.setAttribute('aria-pressed', String(tour.paused)); ($('#tprev') as HTMLButtonElement).disabled = tour.i <= 0; $('#tnext').textContent = tour.i >= STOPS.length - 1 ? 'Finish' : 'Next'; const s = STOPS[tour.i]; ($('#twalk') as HTMLButtonElement).disabled = !s || !(s.find || s.walk); };
+  /** a building's own measured data and college-map services, for stops without written text */
+  const describe = (p: Place) => { const f = infoFor(p.b!), name = p.b!.official || p.name; return `${name}.${f.services.length ? ` On the college map: ${f.services.slice(0, 3).join(', ')}.` : ''} ${f.heightMeasured ? `${f.heightM.toFixed(1)} m tall, measured by lidar.` : ''}`.trim(); };
+  const tourGo = (e: TourEvent) => {
+    document.body.classList.toggle('touring', tour.on); tourEl.hidden = !tour.on; $('#tourbtn').hidden = tour.on || mode !== 'map';
+    if (e.t === 'end') { pickFx.set([]); wake(); return; }
+    const s = STOPS[e.i], p = s.find ? (nav.search(s.find)[0]?.place ?? null) : null; let pose = s.pose ?? orbit.goal;
+    if (p?.b) { pose = viewOf(p, true).pose; pickFx.set([p.b]); } else pickFx.set([]);
+    $('#tstep').textContent = `Stop ${e.i + 1} of ${STOPS.length}`; $('#ttitle').textContent = s.title; $('#ttext').textContent = s.text || (p?.b ? describe(p) : ''); $('#tsrc').textContent = `Source: ${s.source}`; tourButtons();
+    const id = e.i; orbit.flyTo(pose, () => { if (tour.i === id) tour.arrive(); }); wake();
+  };
+  const startTour = () => { if (mode !== 'map') return; ui.reset(); tourGo(tour.start()); ($('#tnext') as HTMLButtonElement).focus(); };
+  $('#tourbtn').onclick = startTour; $('#tnext').onclick = () => tourGo(tour.next()); $('#tprev').onclick = () => tourGo(tour.prev()); $('#texit').onclick = () => { tourGo(tour.stop()); $('#tourbtn').focus(); };
+  tPause.onclick = () => { tour.pause(!tour.paused); tourButtons(); };
+  $('#twalk').onclick = () => { const s = STOPS[tour.i], p = s && (nav.search(s.find ?? s.walk ?? '')[0]?.place ?? null); if (!p) return; tourGo(tour.stop()); walk(p); };
+  tourEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); tourGo(tour.stop()); } });
+  // the map stops drawing when idle, so the tour keeps its own clock
+  setInterval(() => { if (!tour.on || document.hidden) return; const e = tour.tick(0.25); if (e) tourGo(e); }, 250);
+
   // ---- switching between the map and walking
   const ready = () => { input.setEnabled(mode === 'play' && !modal()); orbit.enabled = mode === 'map' && !modal(); };
   const from = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 42 };
   const setMode = (k: Mode) => {
-    mode = k; const map = k === 'map' || k === 'leave'; document.body.dataset.mode = map ? 'map' : 'walk'; $('#explore').hidden = k !== 'map'; $('#credit').hidden = !map; $('#hud').hidden = map; $('#touch').hidden = map || !touch; $('#mini').hidden = !S.minimap; labels.show(k === 'map');
+    mode = k; const map = k === 'map' || k === 'leave'; document.body.dataset.mode = map ? 'map' : 'walk'; $('#explore').hidden = k !== 'map'; $('#tourbtn').hidden = k !== 'map' || tour.on; $('#credit').hidden = !map; $('#hud').hidden = map; $('#touch').hidden = map || !touch; $('#mini').hidden = !S.minimap; labels.show(k === 'map');
     $('#m-map').setAttribute('aria-pressed', String(map)); $('#m-walk').setAttribute('aria-pressed', String(!map)); canvas.setAttribute('aria-label', map ? '3D map of the campus. Drag to move, scroll to zoom, hold Shift and drag to rotate. Arrow keys also move the map.' : 'Walking view of the campus'); canvas.classList.remove('over');
     hover = null; hoverFx.set([]); pickFx.set(k === 'map' && ui.selected?.b ? [ui.selected.b] : []); matchFx.set(k === 'map' ? [...matches].map((i) => byId.get(i)!) : []);
     if (route) drawRoute(route.pts); dirty = true; scaleT = 0; wake(1); ready();
@@ -233,7 +265,7 @@ async function boot() {
   const lens = (map: boolean, d: number, fov: number) => { cam.near = map ? Math.max(0.3, d * 0.02) : 0.12; cam.far = map ? 16000 : 1400; cam.fov = fov; cam.updateProjectionMatrix(); sky.range(map, d); if (ctx) ctx.far.visible = map; };
 
   // ---- loop
-  let last = performance.now(), acc = 0, frameMs = 17, scaleT = 0, scale: number = Math.min(devicePixelRatio, q.dpr), fc = 0, frames = 0, still = false, vote = 0, shadowK = 0, dbg: { p: THREE.Vector3; t: THREE.Vector3 } | null = null; const shadowAt = new THREE.Vector3(), needle = $<HTMLElement>('#c-north svg'), tiltB = $('#c-tilt');
+  let last = performance.now(), acc = 0, frameMs = 17, scaleT = 0, scale: number = Math.min(devicePixelRatio, q.dpr), fc = 0, frames = 0, still = false, vote = 0, shadowK = 0, dbg: { p: THREE.Vector3; t: THREE.Vector3 } | null = null; const frust = new THREE.Frustum(), projView = new THREE.Matrix4(); let jetOn = false; const shadowAt = new THREE.Vector3(), needle = $<HTMLElement>('#c-north svg'), tiltB = $('#c-tilt');
   const frame = (now: number) => {
     requestAnimationFrame(frame); if (lost) return; const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; const onMap = mode === 'map' && !dbg;
     // the map only draws while something changes, plus one final frame at full resolution
@@ -265,7 +297,8 @@ async function boot() {
     if (wide) { // whole-campus shadows from afar, a tighter and sharper window as the view comes down
       const k = reach > 560 ? 4 : reach > 330 ? 3 : reach > 190 ? 2 : 1; if (k === 4) shadowAt.set(40, 8, 110); else shadowAt.copy(fp); if (k !== shadowK) { shadowK = k; dirty = true; } if (sky.follow(shadowAt, [0, 110, 190, 320, 500][k], Math.min(q.mapShadow, r.capabilities.maxTextureSize))) dirty = true;
     } else { shadowK = 0; const ahead = cam.getWorldDirection(new THREE.Vector3()).setY(0).normalize(); if (sky.follow(fp.clone().addScaledVector(ahead, q.r * 0.45), q.r, q.shadow)) dirty = true; }
-    if (!onMap) props.update(dt);
+    // the fountain jet animates only when it is on screen and close enough to see
+    if (!onMap) { frust.setFromProjectionMatrix(projView.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); jetOn = props.jetUpdate(dt, { frustum: frust, eye: cam.position }); }
     // resolution: lower while moving on slow hardware, full as soon as the map is at rest
     const max = Math.min(devicePixelRatio, q.dpr); scaleT += dt; if (scaleT > 1.2 && !document.hidden && !still) {
       // a few fixed levels, and a move only after two checks agree: every change reallocates the canvas, which stalls the GPU for a frame
@@ -294,7 +327,7 @@ async function boot() {
   if (asked) { linked = nav.bySlug(asked); if (!linked) setTimeout(() => hint(`That link names a place we don't have (“${asked.slice(0, 40)}”). Showing the whole campus.`, 6), 900); }
   else try { if (location.hash.length > 1) linked = nav.search(decodeURIComponent(location.hash.slice(1)))[0]?.place ?? null; } catch { /* malformed link */ }
   setTimeout(() => { $('#load').classList.add('gone'); setTimeout(() => ($('#load').hidden = true), 750); if (linked) ui.choose(linked); else if (!ui.selected) orbit.flyTo(overview()); }, 60);
-  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
+  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get jetOn() { return jetOn; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, tour, startTour, viewOf: (n: string) => { const p = nav.search(n)[0]?.place; return p?.b ? viewOf(p) : null; }, viewCache, crowns, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
 }
 
 async function flat(notice: string) { const m = parseManifest(await (await fetchOk('world/campus.json')).json()), f = startFlat(m, { e: SPAWN.x, n: -SPAWN.z }, notice); if (params.has('test')) Object.assign(window, { __flat: f }); }
