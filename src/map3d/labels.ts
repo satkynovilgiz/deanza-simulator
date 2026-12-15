@@ -7,6 +7,10 @@ export function layout<T extends { x: number; y: number; w: number; h: number; r
   const kept: T[] = []; for (const a of [...items].sort((p, q) => p.rank - q.rank)) if (!kept.some((b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 + gap && a.y - a.h < b.y + gap && b.y - b.h < a.y + gap)) kept.push(a); return kept;
 }
 
+/** keeps only the best-ranked of labels with the same text that are within `r` pixels of each other */
+export function dedupe<T extends { text: string; x: number; y: number; rank: number }>(c: T[], r = 260): T[] {
+  c.sort((a, b) => a.rank - b.rank); for (let i = c.length - 1; i > 0; i--) if (c.slice(0, i).some((o) => o.text === c[i].text && Math.hypot(o.x - c[i].x, o.y - c[i].y) < r)) c.splice(i, 1); return c;
+}
 /** HTML labels projected from the 3D map, so text stays sharp at any zoom. */
 export class Labels {
   private slots: Slot[]; private v = new THREE.Vector3(); visible = true;
@@ -22,6 +26,8 @@ export class Labels {
       const f = force.has(s.id); if (!f && (only || dist > s.maxDist)) continue; const p = this.v.set(...s.at).applyMatrix4(cam.matrixWorldInverse); if (p.z > -1) continue; p.applyMatrix4(cam.projectionMatrix);
       const x = ((p.x + 1) / 2) * w, y = ((1 - p.y) / 2) * h; if (x < -40 || x > w + 40 || y < 0 || y > h + 20) continue; c.push({ ...s, x, y, rank: f ? -1 : s.rank + (s.kind === 'area' ? 0.5 : 0), s });
     }
+    // two mapped buildings can share a name (the Child Development Center is two buildings): one label is enough when they are close on screen
+    dedupe(c);
     const keep = new Set(layout(c).map((k) => { k.s.x = k.x; k.s.y = k.y; return k.s; }));
     for (const s of this.slots) { const on = keep.has(s); if (on) s.el.style.transform = `translate(${(s.x - s.w / 2).toFixed(1)}px, ${(s.y - s.h).toFixed(1)}px)`; if (on !== s.on) { s.on = on; s.el.classList.toggle('on', on); } s.el.classList.toggle('sel', force.has(s.id)); }
   }

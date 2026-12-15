@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Navigator } from '../src/nav';
-import { layout } from '../src/map3d/labels';
+import { dedupe, layout } from '../src/map3d/labels';
 import { flight, flightTime, maxTilt, place, type Pose } from '../src/map3d/orbit';
 import { hitBuilding, pickBuilding } from '../src/map3d/pick';
 import { areas, BROWSE, infoFor, kindOf, ofKind } from '../src/places';
@@ -24,6 +24,7 @@ describe('picking', () => {
   it('hits a roof from above, a wall from the side, and misses beside it', () => { expect(hitBuilding({ x: 5, y: 20, z: -5 }, { x: 0, y: -1, z: 0 }, box)).toBeCloseTo(15); expect(hitBuilding({ x: -10, y: 2, z: -5 }, { x: 1, y: 0, z: 0 }, box)).toBeCloseTo(10); expect(hitBuilding({ x: 15, y: 20, z: -5 }, { x: 0, y: -1, z: 0 }, box)).toBe(Infinity); expect(hitBuilding({ x: -10, y: 8, z: -5 }, { x: 1, y: 0, z: 0 }, box)).toBe(Infinity); });
   it('finds every named building from straight above its own middle', () => { for (const p of nav.places) if (p.b && pointInPoly(p.at[0], p.at[1], p.b.outline)) { const hit = pickBuilding({ x: p.at[0], y: 400, z: -p.at[1] }, { x: 0, y: -1, z: 0 }, m.buildings); expect(hit && hit.top >= p.b.top, p.name).toBe(true); } });
 });
+it('shows one label for nearby buildings that share a name, but both when far apart', () => { const l = (text: string, x: number, rank: number) => ({ text, x, y: 50, rank }); expect(dedupe([l('CDC', 400, 2), l('CDC', 300, 1), l('Library', 320, 1)]).map((k) => k.x)).toEqual([300, 320]); expect(dedupe([l('CDC', 100, 1), l('CDC', 900, 1)])).toHaveLength(2); });
 it('drops lower-priority labels that would overlap', () => { const l = (x: number, rank: number) => ({ x, y: 50, w: 60, h: 20, rank }); expect(layout([l(100, 2), l(120, 0), l(300, 2)]).map((k) => k.x)).toEqual([120, 300]); });
 describe('place information', () => {
   it('gives every category at least one building', () => { for (const c of BROWSE) expect(ofKind(nav, c.kind).length, c.label).toBeGreaterThan(0); });
