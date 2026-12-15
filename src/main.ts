@@ -234,6 +234,7 @@ async function boot() {
     if (pin.visible) { const k = mode === 'map' ? Math.max(1, reach * 0.02) : 1; pin.scale.setScalar(k); pin.rotation.y = onMap ? 0 : time * 1.2; pin.position.y = surfaceY(pin.position.x, -pin.position.z) + (k > 1 ? k * 0.5 : 2.6) + (S.reducedMotion || onMap ? 0 : Math.sin(time * 2) * 0.12); }
     // fine building detail only near the camera: past a few hundred metres it is smaller than a pixel
     for (const d of details) { const s = d.geometry.boundingSphere!; d.visible = cam.position.distanceTo(s.center) - s.radius < 330; }
+    ctx?.update(cam.position);
     r.info.reset(); r.render(scene, cam);
     if (mode === 'map') {
       labels.move('you', [player.pos.x, player.pos.y + 2.1, player.pos.z]); const f = new Set(matches); if (ui.selected) f.add(ui.selected.id); if (hover) f.add(hover); if (!dbg) labels.update(cam, innerWidth, innerHeight, reach, f, matches.size > 0);

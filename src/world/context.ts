@@ -5,7 +5,7 @@ import type { Terrain } from './terrain';
 const NEAR = 1800, FAR = 7600; // metres from the origin to the edge of each tile
 /** Shared with the campus ground shader, which fades to the aerial image outside the campus boundary. */
 export const around = { map: { value: null as THREE.Texture | null }, on: { value: 0 } };
-export interface Surroundings { group: THREE.Group; far: THREE.Object3D; trees: Int16Array }
+export interface Surroundings { group: THREE.Group; far: THREE.Object3D; trees: Int16Array; houses: THREE.Group; update(cam: THREE.Vector3): void }
 
 async function get(u: string) { const r = await fetch(u); if (!r.ok) throw new Error(`Could not load ${u}`); return r; }
 const image = async (u: string, aniso: number) => { const t = await new THREE.TextureLoader().loadAsync(u); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return t; };
@@ -26,14 +26,21 @@ function tile(h: Int16Array, half: number, step: number, hole: { w: number; e: n
   const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; m.frustumCulled = false; return m;
 }
 
-/** Simple massing for mapped neighbourhood footprints. Positions are mapped; most heights and every roof shape are assumed. */
-function houses(rows: [number, number, number, number[]][], map: THREE.Texture) {
+/** drops the corners that matter least (smallest triangle with their neighbours) until each would change the area by more than `tol` m² */
+function simplify(o: P2[], tol: number): P2[] {
+  const p = [...o], ar = (i: number) => { const a = p[(i + p.length - 1) % p.length], b = p[i], c = p[(i + 1) % p.length]; return Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2; };
+  while (p.length > 4) { let k = -1, best = tol; for (let i = 0; i < p.length; i++) { const v = ar(i); if (v < best) { best = v; k = i; } } if (k < 0) break; p.splice(k, 1); }
+  return p;
+}
+/** Simple massing for mapped neighbourhood footprints. Positions are mapped; most heights and every roof shape are assumed.
+ *  `far` builds a lighter version for distant views: corners that change the area by under 4 m² are dropped and roofs are flat. */
+function houses(rows: [number, number, number, number[]][], map: THREE.Texture, far = false) {
   const cells = new Map<string, { p: number[]; n: number[]; u: number[]; c: number[]; wall: number[]; roof: number[] }>(), wallC = new THREE.Color(), V2 = (l: P2[]) => l.map((q) => new THREE.Vector2(...q));
   const TINT = [0xe6ddcd, 0xd9cfbf, 0xefe8db, 0xcfc8bd, 0xe3d3bd];
   rows.forEach(([g, h, , flat], k) => {
-    const o: P2[] = []; for (let i = 0; i < flat.length; i += 2) o.push([flat[i] / 10, flat[i + 1] / 10]); if (THREE.ShapeUtils.area(V2(o)) < 0) o.reverse();
+    const o: P2[] = []; for (let i = 0; i < flat.length; i += 2) o.push([flat[i] / 10, flat[i + 1] / 10]); if (THREE.ShapeUtils.area(V2(o)) < 0) o.reverse(); if (far) { const s = simplify(o, 4); o.length = 0; o.push(...s); }
     const cx = o.reduce((a, q) => a + q[0], 0) / o.length, cy = o.reduce((a, q) => a + q[1], 0) / o.length, key = `${Math.floor(cx / 900)},${Math.floor(cy / 900)}`; let b = cells.get(key); if (!b) cells.set(key, (b = { p: [], n: [], u: [], c: [], wall: [], roof: [] }));
-    const y0 = g / 10 - 1.5, top = (g + h) / 10, area = Math.abs(THREE.ShapeUtils.area(V2(o))), house = area < 420 && h < 60, eave = house ? top - 1.5 : top; wallC.set(TINT[k % TINT.length]);
+    const y0 = g / 10 - 1.5, top = (g + h) / 10, area = Math.abs(THREE.ShapeUtils.area(V2(o))), house = !far && area < 420 && h < 60, eave = house ? top - 1.5 : top; wallC.set(TINT[k % TINT.length]);
     const vert = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => { b.p.push(x, y, z); b.n.push(nx, ny, nz); b.u.push((x + NEAR) / (2 * NEAR), (NEAR - z) / (2 * NEAR)); b.c.push(wallC.r, wallC.g, wallC.b); return b.p.length / 3 - 1; };
     const inner = o.map((q): P2 => [cx + (q[0] - cx) * 0.42, cy + (q[1] - cy) * 0.42]);
     o.forEach((a, i) => {
@@ -43,7 +50,7 @@ function houses(rows: [number, number, number, number[]][], map: THREE.Texture) 
     const cap = house ? inner : o, s = b.p.length / 3; cap.forEach((q) => vert(q[0], top, -q[1], 0, 1, 0)); for (const t of THREE.ShapeUtils.triangulateShape(V2(cap), [])) b.roof.push(s + t[0], s + t[1], s + t[2]);
   });
   const group = new THREE.Group(), walls = new THREE.MeshLambertMaterial({ vertexColors: true }), roofs = new THREE.MeshLambertMaterial({ map });
-  for (const b of cells.values()) { const g = new THREE.BufferGeometry(); for (const [n, d, k] of [['position', b.p, 3], ['normal', b.n, 3], ['uv', b.u, 2], ['color', b.c, 3]] as const) g.setAttribute(n, new THREE.Float32BufferAttribute(d, k)); g.setIndex([...b.wall, ...b.roof]); g.addGroup(0, b.wall.length, 0); g.addGroup(b.wall.length, b.roof.length, 1); const m = new THREE.Mesh(g, [walls, roofs]); m.matrixAutoUpdate = false; group.add(m); }
+  for (const b of cells.values()) { const g = new THREE.BufferGeometry(); for (const [n, d, k] of [['position', b.p, 3], ['normal', b.n, 3], ['uv', b.u, 2], ['color', b.c, 3]] as const) g.setAttribute(n, new THREE.Float32BufferAttribute(d, k)); g.setIndex([...b.wall, ...b.roof]); g.addGroup(0, b.wall.length, 0); g.addGroup(b.wall.length, b.roof.length, 1); const m = new THREE.Mesh(g, [walls, roofs]); m.matrixAutoUpdate = false; g.computeBoundingSphere(); group.add(m); }
   return group;
 }
 
@@ -52,8 +59,11 @@ export async function loadSurroundings(base: string, m: Manifest, ter: Terrain, 
   const u = `${base}context/`, [near, far, hn, hf, b, t] = await Promise.all([image(`${u}near.webp`, aniso), image(`${u}far.webp`, aniso), get(`${u}near.bin`).then((r) => r.arrayBuffer()), get(`${u}far.bin`).then((r) => r.arrayBuffer()), get(`${u}buildings.json`).then((r) => r.json()), get(`${u}trees.bin`).then((r) => r.arrayBuffer())]);
   const w = m.window, group = new THREE.Group(), H = new Int16Array(hn), n = (2 * NEAR) / 10 + 1;
   const nearMesh = tile(H, NEAR, 10, { w: w.w, e: w.e, n: -w.n, s: -w.s }, (x, z) => ter.at(x, z) - 0.02, new THREE.MeshLambertMaterial({ map: near }), 60), farMesh = tile(new Int16Array(hf), FAR, 100, { w: -NEAR, e: NEAR, n: -NEAR, s: NEAR }, (x, z) => H[Math.round((z + NEAR) / 10) * n + Math.round((x + NEAR) / 10)] / 10, new THREE.MeshLambertMaterial({ map: far }), 0);
-  group.add(nearMesh, farMesh, houses(b.rows, near)); around.map.value = near; around.on.value = 1;
+  const full = houses(b.rows, near), light = houses(b.rows, near, true), hs = new THREE.Group(); hs.add(full, light); group.add(nearMesh, farMesh, hs); around.map.value = near; around.on.value = 1;
   // trees: x, n, height, conifer flag in decimetres -> add ground height from the tile
   const raw = new Int16Array(t), out = new Int16Array((raw.length / 4) * 5); for (let i = 0, j = 0; i < raw.length; i += 4, j += 5) { const c = Math.round((raw[i] / 10 + NEAR) / 10), r = Math.round((NEAR - raw[i + 1] / 10) / 10); out.set([raw[i], -raw[i + 1], H[r * n + c], raw[i + 2], raw[i + 3]], j); }
-  return { group, far: farMesh, trees: out };
+  // the light houses take over a cell once the camera is far from it (both versions share cells, built in the same order)
+  const pairs = full.children.map((m, i) => [m, light.children[i]] as const);
+  const update = (cam: THREE.Vector3) => { for (const [a, b] of pairs) { const s = (a as THREE.Mesh).geometry.boundingSphere!, far = cam.distanceTo(s.center) - s.radius > 700; a.visible = !far; b.visible = far; } };
+  return { group, far: farMesh, trees: out, houses: hs, update };
 }
