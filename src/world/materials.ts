@@ -69,7 +69,9 @@ export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: 
         float edge = smoothstep(.22,.42,a.r+a.g) * (1.-smoothstep(.42,.62,a.r+a.g)); col *= 1. - .22 * edge;
       }
       if (bed > .01 && lawn < .99) col = mix(col, TX(tM, 1. / 2.6) * 1.12, bed);
-      if (lawn > .01) col = mix(col, mix(TX(tG, 1. / 2.1), TX(tG, 1. / 7.3), .35) * mix(vec3(1.12,1.02,.78), vec3(.92,1.04,.9), smoothstep(.55,.85,mac)) * vec3(.92,.96,1.02), lawn);
+      if (lawn > .01) { vec3 gr = mix(TX(tG, 1. / 2.1), TX(tG, 1. / 7.3), .35) * mix(vec3(1.12,1.02,.78), vec3(.92,1.04,.9), smoothstep(.55,.85,mac)) * vec3(.92,.96,1.02);
+        // irrigated lawns in August are a muted green with straw-coloured patches where the sprinklers miss, not a uniform lawn green
+        float gl = dot(gr, vec3(.3,.59,.11)); gr = mix(vec3(gl), gr, .8) * .94; gr = mix(gr, vec3(gl * 1.3, gl * 1.16, gl * .74), .38 * smoothstep(.42, .12, mac)); col = mix(col, gr, lawn); }
       col *= .70 + .42 * mac; if (off > .01) col = mix(col, texture2D(around, vec2(p.x + 1800., 1800. - p.y) / 3600.).rgb, off); diffuseColor.rgb *= col;`);
   };
   if (far) { mat.defines = { FAR_GROUND: '' }; mat.customProgramCacheKey = () => 'far-ground'; }

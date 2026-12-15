@@ -7,7 +7,7 @@ import roofs from '../../data/overrides/roofs.json';
 const ROOF: Record<string, string> = roofs, roofColour = (id: string, fallback: number) => {
   // the aerial clips bright membrane roofs to near-white; ease only the top of the range so they keep their tone instead of glaring
   const c = new THREE.Color(ROOF[id] ? parseInt(ROOF[id].slice(1), 16) : fallback), h = { h: 0, s: 0, l: 0 }; c.getHSL(h, THREE.SRGBColorSpace);
-  if (h.l > 0.7) c.setHSL(h.h, h.s, 0.7 + (h.l - 0.7) * 0.45, THREE.SRGBColorSpace); return c.getHex(THREE.SRGBColorSpace);
+  if (h.l > 0.64) c.setHSL(h.h, h.s, 0.64 + (h.l - 0.64) * 0.4, THREE.SRGBColorSpace); return c.getHex(THREE.SRGBColorSpace);
 };
 
 /** Static collision shapes, independent of render detail. World axes; yaw about +Y. */
