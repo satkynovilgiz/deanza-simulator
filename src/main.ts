@@ -57,7 +57,7 @@ async function boot() {
   const bar = $<HTMLElement>('#bar i'), txt = $('#loadtext'); let done = 0; const total = 22, tick = () => { done++; bar.style.width = `${Math.min(100, (done / total) * 100)}%`; };
   const canvas = $<HTMLCanvasElement>('#view'); let r: THREE.WebGLRenderer;
   try { if (params.has('2d')) throw new Error('2D map requested'); r = new THREE.WebGLRenderer({ canvas, antialias: Q[S.quality].aa, powerPreference: 'high-performance' }); } catch { throw new NoWebGL(); }
-  let q: (typeof Q)[Quality] = Q[S.quality]; const AA = q.aa, DENS = q.dens; r.setPixelRatio(Math.min(devicePixelRatio, q.dpr)); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; r.info.autoReset = false;
+  let q: (typeof Q)[Quality] = Q[S.quality]; const AA = q.aa, DENS = q.dens; r.setPixelRatio(Math.min(devicePixelRatio, q.dpr)); /* reading each shader's log on first use blocks until the driver finishes it (up to a second when walking starts); development builds still check */ r.debug.checkShaderErrors = import.meta.env.DEV; r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; r.info.autoReset = false;
   const aniso = Math.min(8, r.capabilities.getMaxAnisotropy()), seen = <T>(x: T) => { tick(); return x; };
   const [raw, hb, s1, s2, tex] = await Promise.all([fetchOk('world/campus.json').then((x) => x.json()).then(seen), fetchOk('world/height.bin').then((x) => x.arrayBuffer()).then(seen), bitmap('world/surf1.webp').then(seen), bitmap('world/surf2.webp').then(seen), loadTextures(BASE, aniso, tick)]);
   txt.textContent = 'Building campus…'; const yieldUI = () => new Promise((f) => setTimeout(f, 0)); await yieldUI();
@@ -207,12 +207,12 @@ async function boot() {
   const lens = (map: boolean, d: number, fov: number) => { cam.near = map ? Math.max(0.3, d * 0.02) : 0.12; cam.far = map ? 16000 : 1400; cam.fov = fov; cam.updateProjectionMatrix(); sky.range(map, d); if (ctx) ctx.far.visible = map; };
 
   // ---- loop
-  let last = performance.now(), acc = 0, fps = 17, scaleT = 0, scale: number = Math.min(devicePixelRatio, q.dpr), fc = 0, frames = 0, still = false, shadowK = 0, dbg: { p: THREE.Vector3; t: THREE.Vector3 } | null = null; const shadowAt = new THREE.Vector3(), needle = $<HTMLElement>('#c-north svg'), tiltB = $('#c-tilt');
+  let last = performance.now(), acc = 0, frameMs = 17, scaleT = 0, scale: number = Math.min(devicePixelRatio, q.dpr), fc = 0, frames = 0, still = false, vote = 0, shadowK = 0, dbg: { p: THREE.Vector3; t: THREE.Vector3 } | null = null; const shadowAt = new THREE.Vector3(), needle = $<HTMLElement>('#c-north svg'), tiltB = $('#c-tilt');
   const frame = (now: number) => {
     requestAnimationFrame(frame); if (lost) return; const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; const onMap = mode === 'map' && !dbg;
     // the map only draws while something changes, plus one final frame at full resolution
-    if (onMap) { if (orbit.update(dt)) wake(0.35); if (hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on'); awake -= dt; if (awake <= 0 && !dirty) { if (still) return; still = true; } else { if (still) fps = 17; still = false; } } else still = false;
-    dev.frame(ms); frames++; fps = fps * 0.95 + Math.min(100, ms) * 0.05; time += dt; if (!onMap) wind.value = time;
+    if (onMap) { if (orbit.update(dt)) wake(0.35); if (hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on'); awake -= dt; if (awake <= 0 && !dirty) { if (still) return; still = true; } else { if (still) frameMs = 17; still = false; } } else still = false;
+    dev.frame(ms); frames++; frameMs = frameMs * 0.95 + Math.min(100, ms) * 0.05; time += dt; if (!onMap) wind.value = time;
     // character
     acc = Math.min(acc + (modal() || mode !== 'play' ? 0 : dt), STEP * 6); let land = 0; while (acc >= STEP) { player.step(input.enabled ? input.intent() : { ...IDLE, yaw: input.yaw }); land = Math.max(land, player.landing); acc -= STEP; } const a = acc / STEP;
     pos.lerpVectors(player.prev, player.pos, a); const dh = Math.atan2(Math.sin(player.heading - player.prevHeading), Math.cos(player.heading - player.prevHeading)), bk = player.bike; rider.position.copy(pos); rider.rotation.set(0, player.prevHeading + dh * a, bk ? -bk.lean : 0); gesture = Math.max(0, gesture - dt);
@@ -241,7 +241,11 @@ async function boot() {
     } else { shadowK = 0; const ahead = cam.getWorldDirection(new THREE.Vector3()).setY(0).normalize(); if (sky.follow(fp.clone().addScaledVector(ahead, q.r * 0.45), q.r, q.shadow)) dirty = true; }
     if (!onMap) props.update(dt);
     // resolution: lower while moving on slow hardware, full as soon as the map is at rest
-    const max = Math.min(devicePixelRatio, q.dpr); scaleT += dt; if (scaleT > 1.2 && !document.hidden && !still) { scaleT = 0; const nx = fps > 24 ? Math.max(0.72 * max, scale * 0.9) : fps < 17.4 && scale < max ? Math.min(max, scale * 1.04) : scale; if (Math.abs(nx - scale) > 0.01) scale = nx; } const res = still ? Math.min(2.5, max * q.still) : scale; if (Math.abs(r.getPixelRatio() - res) > 0.005) r.setPixelRatio(res);
+    const max = Math.min(devicePixelRatio, q.dpr); scaleT += dt; if (scaleT > 1.2 && !document.hidden && !still) {
+      // a few fixed levels, and a move only after two checks agree: every change reallocates the canvas, which stalls the GPU for a frame
+      scaleT = 0; const L = [1, 0.86, 0.72], i = L.reduce((b, l, k) => (Math.abs(l * max - scale) < Math.abs(L[b] * max - scale) ? k : b), 0), want = frameMs > 24 ? Math.min(2, i + 1) : frameMs < 17.4 ? Math.max(0, i - 1) : i;
+      vote = want === i ? 0 : vote + (want > i ? 1 : -1); if (Math.abs(vote) >= 2) { scale = L[want] * max; vote = 0; } else scale = L[i] * max;
+    } const res = still ? Math.min(2.5, max * q.still) : scale; if (Math.abs(r.getPixelRatio() - res) > 0.005) r.setPixelRatio(res);
     if (wide) { if (dirty) r.shadowMap.needsUpdate = true; dirty = false; } else { fc++; if (dirty || S.quality !== 'low' || fc % 2 === 0) { r.shadowMap.needsUpdate = dirty || sp > 0.02 || !player.grounded || fc % 3 === 0; dirty = false; } }
     if (route && mode === 'map') { const rw = Math.max(0.5, reach * 0.0042); if (Math.abs(rw / routeW - 1) > 0.2) { routeW = rw; drawRoute(route.pts); } }
     if (pin.visible) { const k = mode === 'map' ? Math.max(1, reach * 0.02) : 1; pin.scale.setScalar(k); pin.rotation.y = onMap ? 0 : time * 1.2; pin.position.y = surfaceY(pin.position.x, -pin.position.z) + (k > 1 ? k * 0.5 : 2.6) + (S.reducedMotion || onMap ? 0 : Math.sin(time * 2) * 0.12); }
