@@ -4,7 +4,11 @@ import { hash, pointInPoly, rng, type Building, type P2 } from './data';
 import roofs from '../../data/overrides/roofs.json';
 
 /** roof colour measured from the NAIP aerial (tools/build_context.py) */
-const ROOF: Record<string, string> = roofs, roofColour = (id: string, fallback: number) => (ROOF[id] ? parseInt(ROOF[id].slice(1), 16) : fallback);
+const ROOF: Record<string, string> = roofs, roofColour = (id: string, fallback: number) => {
+  // the aerial clips bright membrane roofs to near-white; ease only the top of the range so they keep their tone instead of glaring
+  const c = new THREE.Color(ROOF[id] ? parseInt(ROOF[id].slice(1), 16) : fallback), h = { h: 0, s: 0, l: 0 }; c.getHSL(h, THREE.SRGBColorSpace);
+  if (h.l > 0.7) c.setHSL(h.h, h.s, 0.7 + (h.l - 0.7) * 0.45, THREE.SRGBColorSpace); return c.getHex(THREE.SRGBColorSpace);
+};
 
 /** Static collision shapes, independent of render detail. World axes; yaw about +Y. */
 export type Collider = { t: 'box'; x: number; y: number; z: number; hx: number; hy: number; hz: number; yaw: number } | { t: 'tri'; v: number[]; i: number[] };
