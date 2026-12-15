@@ -17,15 +17,16 @@ export interface MapHost {
   from: string;
 }
 
+const RECENT = 'deanza.recent.v1';
 /** Search box, results and place card: one set of controls shared by the 3D map and the 2D fallback. */
 export class Explorer {
   private q = $<HTMLInputElement>('#q'); private list = $<HTMLUListElement>('#results'); private card = $('#place'); private clearB = $<HTMLButtonElement>('#qclear'); private items: { p: Place; note: string }[] = []; private i = -1; private kind: Kind | null = null; private chips = new Map<Kind, HTMLButtonElement>(); private avoid = false; selected: Place | null = null;
   constructor(private nav: Navigator, private host: MapHost) {
     const row = $('#chips'); for (const b of BROWSE) { const c = el('button', `chip k-${b.kind}`, b.label); c.type = 'button'; c.setAttribute('aria-pressed', 'false'); c.onclick = () => this.browse(this.kind === b.kind ? null : b.kind); row.append(c); this.chips.set(b.kind, c); }
-    this.q.addEventListener('input', () => { this.setKind(null); this.run(); }); this.q.addEventListener('focus', () => { if (this.q.value.trim()) this.run(); });
+    this.q.addEventListener('input', () => { this.setKind(null); this.run(); }); this.q.addEventListener('focus', () => { if (this.q.value.trim()) this.run(); else if (!this.kind) this.showRecent(); });
     this.q.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!this.items.length) return; this.mark((this.i + (e.key === 'ArrowDown' ? 1 : -1) + this.items.length) % this.items.length); }
-      else if (e.key === 'Enter') { e.preventDefault(); const r = this.items[Math.max(0, this.i)]; if (r) this.choose(r.p, r.note); }
+      else if (e.key === 'Enter') { e.preventDefault(); const r = this.items[Math.max(0, this.i)]; if (r) { this.remember(r.p); this.choose(r.p, r.note); } }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.reset(); this.q.blur(); }
     });
     this.clearB.onclick = () => { this.reset(); this.q.focus(); }; this.show(null);
@@ -34,10 +35,17 @@ export class Explorer {
   private setKind(k: Kind | null) { this.kind = k; this.chips.forEach((c, x) => c.setAttribute('aria-pressed', String(x === k))); }
   private browse(k: Kind | null) { this.q.value = ''; this.choose(null); this.setKind(k); this.render(k ? ofKind(this.nav, k).map((p) => ({ p, note: '' })) : [], true); }
   private run() { const t = this.q.value.trim(); this.render(t ? this.nav.search(t).map((r) => ({ p: r.place, note: r.note })) : []); if (t && !this.items.length) { this.list.append(el('li', 'none', this.nav.unplaced(t) ?? 'No mapped place matches that. Try a building name or code.')); this.list.hidden = false; } }
-  private render(items: { p: Place; note: string }[], frame = false) {
+  /** the last few places chosen from search, kept only in this browser */
+  private recent(): Place[] { try { const s: unknown = JSON.parse(localStorage.getItem(RECENT) ?? '[]'); return Array.isArray(s) ? s.map((x) => (typeof x === 'string' ? this.nav.bySlug(x) : null)).filter((p): p is Place => !!p).slice(0, 5) : []; } catch { return []; } }
+  private remember(p: Place) { try { const k = this.nav.slugOf(p); localStorage.setItem(RECENT, JSON.stringify([k, ...this.recent().map((x) => this.nav.slugOf(x)).filter((x) => x !== k)].slice(0, 5))); } catch { /* storage unavailable */ } }
+  private showRecent() {
+    const r = this.recent(); if (!r.length) return; this.render(r.map((p) => ({ p, note: 'Recent' })), false, false);
+    const li = el('li', 'none'), c = el('button', 'clear-recent', 'Clear recent searches'); c.type = 'button'; c.onclick = () => { try { localStorage.removeItem(RECENT); } catch { /* ignore */ } this.render([]); this.q.focus(); }; li.append(c); this.list.append(li);
+  }
+  private render(items: { p: Place; note: string }[], frame = false, light = true) {
     this.items = items; this.i = -1; this.q.removeAttribute('aria-activedescendant'); this.list.replaceChildren(...items.map(({ p, note }, i) => {
-      const li = el('li'), b = el('button', `k-${p.b ? kindOf(p.b) : 'other'}`), t = el('span', 't', p.name); li.id = `r${i}`; li.role = 'option'; li.setAttribute('aria-selected', 'false'); b.type = 'button'; b.tabIndex = -1; b.append(el('i'), t, el('small', '', note || (p.b ? KINDS[kindOf(p.b)] : p.sub))); b.onclick = () => this.choose(p, note); b.onpointerenter = () => this.host.hover(p.id); b.onpointerleave = () => this.host.hover(null); li.append(b); return li;
-    })); this.list.hidden = !items.length; this.q.setAttribute('aria-expanded', String(!!items.length)); this.clearB.hidden = !this.q.value && !this.kind && !this.selected; document.body.classList.toggle('listing', !!items.length); this.host.matches(items.map((x) => x.p.id), frame);
+      const li = el('li'), b = el('button', `k-${p.b ? kindOf(p.b) : 'other'}`), t = el('span', 't', p.name); li.id = `r${i}`; li.role = 'option'; li.setAttribute('aria-selected', 'false'); b.type = 'button'; b.tabIndex = -1; b.append(el('i'), t, el('small', '', note || (p.b ? KINDS[kindOf(p.b)] : p.sub))); b.onclick = () => { this.remember(p); this.choose(p, note); }; b.onpointerenter = () => this.host.hover(p.id); b.onpointerleave = () => this.host.hover(null); li.append(b); return li;
+    })); this.list.hidden = !items.length; this.q.setAttribute('aria-expanded', String(!!items.length)); this.clearB.hidden = !this.q.value && !this.kind && !this.selected; document.body.classList.toggle('listing', !!items.length); this.host.matches(light ? items.map((x) => x.p.id) : [], frame);
   }
   private mark(i: number) { this.i = i; [...this.list.children].forEach((c, k) => { c.setAttribute('aria-selected', String(k === i)); if (k === i) c.scrollIntoView({ block: 'nearest' }); }); this.q.setAttribute('aria-activedescendant', `r${i}`); this.host.hover(this.items[i].p.id); }
   reset() { this.q.value = ''; this.setKind(null); this.render([]); this.choose(null); this.clearB.hidden = true; }
