@@ -77,11 +77,13 @@ const WIND = `#ifdef USE_INSTANCING
   transformed.xz += vec2(.8,.45) * sw * .00045 * hh * hh; transformed += normal * sin(wt * 4.2 + position.x * 3.1 + position.y * 2.3 + ip.x) * .022 * smoothstep(1.,4.,hh);
 #endif`;
 /** pulls the painted leaves from lime towards the deeper greens of the photos */
-const LEAF = new THREE.Color(0.74, 0.86, 0.8), CAP = 420, VIEWS = [0, 0.5, 1, 1.45]; // radians above the horizon
+const LEAF = new THREE.Color(0.74, 0.84, 0.78), CAP = 420,
+  // summer foliage in the campus photos is dusty olive rather than lawn green: take a fifth of the saturation out after the texture
+  TONE = 'diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))), diffuseColor.rgb, .78) * vec3(1.02, 1., .96);', VIEWS = [0, 0.5, 1, 1.45]; // radians above the horizon
 
 export class Forest {
   group = new THREE.Group(); arch: Arch[]; near: { leaf: THREE.InstancedMesh; wood: THREE.InstancedMesh }[] = []; far!: THREE.InstancedMesh;
-  items: { x: number; y: number; z: number; h: number; r: number; a: number; q: number; t: number }[] = []; nearDist = 60; nearCount = 0; farMat!: THREE.ShaderMaterial;
+  items: { x: number; y: number; z: number; h: number; r: number; a: number; q: number; t: number; g: number }[] = []; nearDist = 60; nearCount = 0; farMat!: THREE.ShaderMaterial;
   private lp = V(1e9, 0, 0); private lf = V(0, 0, 0); private lm = false; private ln = -1; private shade: THREE.InstancedMesh[] = []; around: THREE.InstancedMesh | null = null; private atlas!: THREE.WebGLRenderTarget;
 
   constructor(m: Manifest, ter: Terrain, t: Tex, r: THREE.WebGLRenderer, dens: number) {
@@ -91,14 +93,14 @@ export class Forest {
     const R = rng(99);
     for (const [e, n, h, rad, k] of m.trees) {
       const q = R(), a = k === 0 ? (q < 0.65 ? 0 : 1) : k === 1 ? (h > 9 && rad > 3 ? 2 : q < 0.5 ? 3 : 4) : 5;
-      this.items.push({ x: e, z: -n, y: ter.at(e, -n) - 0.05, h: k === 0 ? h * 1.02 : h, r: rad * (k === 0 ? 1.02 : 1.06), a, q: R() * 6.28, t: 0.86 + 0.26 * R() });
+      this.items.push({ x: e, z: -n, y: ter.at(e, -n) - 0.05, h: k === 0 ? h * 1.02 : h, r: rad * (k === 0 ? 1.02 : 1.06), a, q: R() * 6.28, t: 0.86 + 0.26 * R(), g: R() * 2 - 1 });
     }
     const bark = new THREE.MeshLambertMaterial({ map: t.bark, vertexColors: true }), L: Record<string, THREE.MeshLambertMaterial> = {};
     for (const tex of ['needle', 'leaf_broad', 'leaf_small']) {
       const mt = new THREE.MeshLambertMaterial({ color: LEAF, map: t[tex], alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true });
       mt.onBeforeCompile = (s) => {
         s.uniforms.wt = wind; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float wt;').replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WIND);
-        s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', SOFT_NORMAL);
+        s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', SOFT_NORMAL).replace('#include <map_fragment>', '#include <map_fragment>\n' + TONE);
       };
       L[tex] = mt;
     }
@@ -119,7 +121,7 @@ export class Forest {
     r.toneMapping = THREE.NoToneMapping; r.setRenderTarget(this.atlas); r.setClearColor(0x2a3818, 0); r.clear();
     const auto = r.autoClear; r.autoClear = false;
     this.arch.forEach((a, i) => {
-      const g = new THREE.Group(), lm = new THREE.MeshLambertMaterial({ color: LEAF, map: t[a.tex], alphaTest: 0.4, side: THREE.DoubleSide, vertexColors: true });
+      const g = new THREE.Group(), lm = new THREE.MeshLambertMaterial({ color: LEAF, map: t[a.tex], alphaTest: 0.4, side: THREE.DoubleSide, vertexColors: true }); lm.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + TONE); };
       lm.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', SOFT_NORMAL); };
       g.add(new THREE.Mesh(a.leaf, lm), new THREE.Mesh(a.wood, new THREE.MeshLambertMaterial({ map: t.bark, vertexColors: true }))); sc.add(g);
       VIEWS.forEach((v, j) => { // same framing as the billboard shader below
@@ -188,7 +190,7 @@ export class Forest {
       if (d < this.nearDist && cnt[t.a] < CAP) { // trees behind the camera are kept nearby because their shadows may be visible
         if (!vis && d > 45) continue;
         const i = cnt[t.a]++, n = this.near[t.a]; M.compose(P.set(t.x, t.y, t.z), Q.setFromAxisAngle(Y, t.q), S.set(t.r / A.R, t.h / A.H, t.r / A.R));
-        n.leaf.setMatrixAt(i, M); n.wood.setMatrixAt(i, M); n.leaf.setColorAt(i, col.setRGB(t.t * 1.02, t.t, t.t * 0.95)); continue;
+        n.leaf.setMatrixAt(i, M); n.wood.setMatrixAt(i, M); n.leaf.setColorAt(i, col.setRGB(t.t * (1.01 + 0.05 * t.g), t.t, t.t * (0.94 - 0.06 * t.g))); /* g: some crowns yellower, some bluer, as in the aerial */ continue;
       }
       if (map || d < 130) { const k = t.a < 2 ? 0 : 1; this.shade[k].setMatrixAt(ns[k]++, M.compose(P.set(t.x, t.y, t.z), Q.setFromAxisAngle(Y, t.q), S.set(t.r, t.h, t.r))); }
       if (vis) { M.compose(P.set(t.x, t.y, t.z), I, S.set(t.r * 2.7, t.h * 1.06, 1)); this.far.setMatrixAt(nf, M); info.setXY(nf, t.a, t.t); nf++; }
