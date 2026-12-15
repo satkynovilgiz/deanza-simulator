@@ -128,8 +128,9 @@ async function boot() {
     return { ...v, x: v.x + Math.cos(v.az) * right + Math.sin(v.az) * up, z: v.z + Math.sin(v.az) * right - Math.cos(v.az) * up };
   };
   const frameBox = (pts: P2[], least: number, k: number, tilt: number) => { const xs = pts.map((v) => v[0]), ys = pts.map((v) => v[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); orbit.flyTo(clearOfPanel({ x: (x0 + x1) / 2, z: -(y0 + y1) / 2, dist: Math.max(least, Math.hypot(x1 - x0, y1 - y0) * k), az: orbit.cur.az, tilt })); };
+  const shareUrl = (p: Place | null) => { const u = new URL(location.href); u.hash = ''; if (p) u.searchParams.set('place', nav.slugOf(p)); else u.searchParams.delete('place'); return u.pathname + u.search; };
   const ui: Explorer = new Explorer(nav, {
-    select: (p, fly) => { pickFx.set(p?.b ? [p.b] : []); hoverFx.set([]); history.replaceState(null, '', p ? `#${encodeURIComponent(p.b?.ref || p.name)}` : location.pathname + location.search); if (p && fly) frameSelection(true); wake(); },
+    select: (p, fly) => { pickFx.set(p?.b ? [p.b] : []); hoverFx.set([]); history.replaceState(null, '', shareUrl(p)); if (p && fly) frameSelection(true); wake(); },
     matches: (ids, frame) => { matches = new Set(ids); if (matchFx.set(ids.map((i) => byId.get(i)!))) wake(); if (frame && ids.length) frameBox(ids.flatMap((i) => byId.get(i)!.outline), 260, 1.7, 0.75); }, hover: (id) => setHover(id), clearRoute: clear, walk: (p) => walk(p), from: 'your walking position',
     directions: (p, ns) => {
       const e = go(p, ns); if (e) return e; const x = route!; frameBox(x.pts, 190, 1.9, 0.7); return { metres: x.length, steps: x.steps, stepFreeKnown: x.stepFreeKnown };
@@ -280,7 +281,10 @@ async function boot() {
     else if (mode === 'map') dev.text(r, cam, pos, player.heading, forest.nearCount, hover ?? 'none');
   };
   bar.style.width = '100%'; cam.position.copy(orbit.pos); cam.quaternion.copy(orbit.quat); lens(true, 1000, orbit.fov); cam.updateMatrixWorld(); forest.update(cam, new THREE.Vector3(), true, true); await r.compileAsync(scene, cam); setMode('map'); $('#modes').hidden = false; requestAnimationFrame(frame);
-  let linked: Place | null = null; try { if (location.hash.length > 1) linked = nav.search(decodeURIComponent(location.hash.slice(1)))[0]?.place ?? null; } catch { /* malformed link */ }
+  // ?place=campus-center is the share link; #Library links from before still open
+  let linked: Place | null = null; const asked = params.get('place');
+  if (asked) { linked = nav.bySlug(asked); if (!linked) setTimeout(() => hint(`That link names a place we don't have (“${asked.slice(0, 40)}”). Showing the whole campus.`, 6), 900); }
+  else try { if (location.hash.length > 1) linked = nav.search(decodeURIComponent(location.hash.slice(1)))[0]?.place ?? null; } catch { /* malformed link */ }
   setTimeout(() => { $('#load').classList.add('gone'); setTimeout(() => ($('#load').hidden = true), 750); if (linked) ui.choose(linked); else if (!ui.selected) orbit.flyTo(overview()); }, 60);
   if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
 }

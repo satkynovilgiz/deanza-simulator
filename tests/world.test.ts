@@ -26,6 +26,11 @@ it('puts every outer-wall door on the outside of its building', () => { const cb
 describe('wayfinding', () => {
   it('finds the Library under its common names', () => { for (const q of ['Library', 'learning center', 'LC', 'lib']) expect(nav.search(q)[0]?.place.id, q).toBe(LIB); expect(nav.search('vpac')[0]?.place.name).toMatch(/Visual|VPAC/); expect(nav.search('zzqq')).toEqual([]); });
   it('offers only the building for a room code and says the room is not verified', () => { for (const q of ['S35', 'S999']) { const r = nav.search(q)[0]; expect(r?.note, q).toMatch(/not verified/i); expect(r?.note, q).toMatch(/probably in/i); } });
+  it('gives every place a unique, stable share-link name', () => {
+    const s = nav.places.map((p) => nav.slugOf(p)); expect(new Set(s).size).toBe(s.length); expect(s.every((x) => /^[a-z0-9-]+$/.test(x))).toBe(true);
+    expect(nav.bySlug('library')?.name).toBe('Library'); expect(nav.bySlug('campus-center')?.name).toBe('Campus Center'); expect(nav.bySlug('Campus Center')?.name).toBe('Campus Center');
+    expect(nav.bySlug('no-such-place')).toBeNull(); expect(nav.bySlug('')).toBeNull(); expect(nav.bySlug('<script>')).toBeNull();
+  });
   it('finds services printed on the college campus map, and admits the ones it cannot place', () => {
     expect(nav.search('Health Services')[0]?.place.name).toBe('Campus Center'); expect(nav.search('Financial Aid')[0]?.place.name).toMatch(/Baldwin/);
     expect(nav.search('Restrooms').length).toBeGreaterThan(3); expect(nav.search('Restrooms')[0]?.note).toMatch(/campus map/);

@@ -1,7 +1,9 @@
 import { centroid, pointInPoly, type Building, type Manifest, type P2 } from './world/data';
 import { servicesOf, unplaced } from './places';
-export interface Place { id: string; name: string; sub: string; b: Building | null; at: P2; keys: string[] }
+export interface Place { id: string; name: string; sub: string; b: Building | null; at: P2; keys: string[]; slug?: string }
 export interface Route { pts: P2[]; length: number; steps: boolean; stepFreeKnown: boolean; gap: number }
+/** stable, readable identifier for share links: 'Campus Center' -> 'campus-center' */
+export const slug = (s: string) => s.toLowerCase().replace(/&/g, ' and ').replace(/\(.*?\)/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 export const norm = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
 /** Approach points checked against the references. Everything else uses the nearest mapped path. */
 const APPROACH: Record<string, { at: P2; note: string }> = { 'way/221796549': { at: [-17.6, 4.5], note: 'Front steps, main quad side' }, 'way/221964540': { at: [16.5, 21.5], note: 'South-west corner, main quad side' }, 'way/221796552': { at: [14.5, -12.5], note: 'Entrance court, main quad side' } };
@@ -12,6 +14,9 @@ export class Navigator {
     this.comp = n.map(() => -1); const size: number[] = []; n.forEach((_, i) => { if (this.comp[i] >= 0) return; const c = size.length, q = [i]; this.comp[i] = c; let k = 0; while (q.length) { const x = q.pop()!; k++; for (const [y] of this.adj[x]) if (this.comp[y] < 0) { this.comp[y] = c; q.push(y); } } size.push(k); }); this.main = size.indexOf(Math.max(...size));
     for (const b of m.buildings) { if (!b.name) continue; const ref = b.ref && !b.name.includes(b.ref) ? b.ref : '', name = b.name.replace(/^Building /, ''); this.places.push({ id: b.id, name, sub: APPROACH[b.id]?.note ?? (b.official && b.official !== b.name ? b.official : ref || 'Building'), b, at: centroid(b.outline), keys: [name, b.official, b.ref, ...b.aliases].filter(Boolean).map(norm) }); }
   }
+  /** share-link identifier; two buildings with one name are told apart by code */
+  slugOf(p: Place) { if (p.slug) return p.slug; const s = slug(p.name), twins = this.places.filter((o) => slug(o.name) === s); p.slug = twins.length > 1 && twins[0] !== p ? `${s}-${slug(p.b?.ref || p.id.split('/').pop() || '')}` : s; return p.slug; }
+  bySlug(s: string): Place | null { const k = slug(s); return k ? (this.places.find((p) => this.slugOf(p) === k) ?? null) : null; }
   search(q: string): { place: Place; note: string }[] {
     const k = norm(q); if (!k) return []; const room = /^([a-z]+\d?)(\d{1,3}[a-z]?)$/.exec(k), out: { place: Place; note: string; s: number }[] = [];
     for (const p of this.places) { let s = 0; for (const x of p.keys) s = Math.max(s, x === k ? 100 : x.startsWith(k) ? 70 - x.length * 0.2 : k.length > 2 && x.includes(k) ? 45 - x.length * 0.1 : 0); if (s) out.push({ place: p, note: '', s }); }

@@ -49,7 +49,14 @@ export class Explorer {
   private show(p: Place | null, note = '') {
     const c = this.card; document.body.classList.toggle('placed', !!p); c.hidden = !p; if (!p) { c.replaceChildren(); return; } const b = p.b!, f = infoFor(b), head = el('header'), x = el('button', 'x'); x.type = 'button'; x.setAttribute('aria-label', 'Close place'); x.textContent = '×'; x.onclick = () => this.choose(null);
     const h = el('h2', '', p.name), sub = el('p', `sub k-${f.kind}`); sub.append(el('i'), KINDS[f.kind] + (b.ref && !p.name.includes(b.ref) ? ` · ${b.ref}` : '')); head.append(h, x); c.replaceChildren(head, sub); if (note) c.append(el('p', 'note', note));
-    const acts = el('div', 'acts'), dir = el('button', 'primary', 'Directions'); dir.type = 'button'; const out = el('div', 'route'); out.setAttribute('role', 'status'); acts.append(dir); if (this.host.walk) { const w = el('button', '', 'Walk here'); w.type = 'button'; w.id = 'walkhere'; w.onclick = () => this.host.walk!(p); acts.append(w); }
+    const acts = el('div', 'acts'), dir = el('button', 'primary', 'Directions'); dir.type = 'button'; const out = el('div', 'route'); out.setAttribute('role', 'status'); acts.append(dir);
+    // share link: ?place=<stable name>, through the system share sheet where there is one
+    const sh = el('button', '', 'Share'); sh.type = 'button'; sh.id = 'share'; sh.onclick = async () => {
+      const url = `${location.origin}${location.pathname}?place=${this.nav.slugOf(p)}`;
+      try { if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ title: `${p.name} · De Anza campus map`, url }); return; } await navigator.clipboard.writeText(url); sh.textContent = 'Link copied'; setTimeout(() => (sh.textContent = 'Share'), 2000); }
+      catch { out.replaceChildren(el('p', 'fine', url)); }
+    }; acts.append(sh);
+    if (this.host.walk) { const w = el('button', '', 'Walk here'); w.type = 'button'; w.id = 'walkhere'; w.onclick = () => this.host.walk!(p); acts.append(w); }
     const route = () => {
       const r = this.host.directions(p, this.avoid), label = el('label', 'check'), box = el('input'); box.type = 'checkbox'; box.checked = this.avoid; box.onchange = () => { this.avoid = box.checked; route(); }; label.append(box, 'Avoid mapped steps'); out.replaceChildren();
       if (typeof r === 'string') out.append(el('p', '', r)); else { out.append(el('strong', '', `${Math.max(1, Math.round(r.metres / 84))} min walk · ${Math.round(r.metres)} m`)); out.append(el('p', '', this.nav.verified(p) ? `From ${this.host.from} to a documented entrance.` : `From ${this.host.from} to the nearest mapped path. The entrance is not verified.`)); if (r.steps) out.append(el('p', '', 'This route uses mapped steps.')); }
