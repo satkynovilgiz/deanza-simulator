@@ -13,13 +13,26 @@ export async function loadTextures(base: string, aniso: number, done: () => void
   return out;
 }
 export const wind = { value: 0 };
+/** 0 by day, 1 at night: lit windows and lamps. Set by the sky. */
+export const glow = { value: 0 };
+/** adds warm light to some windows after dark; each window-sized cell is on or off, so floors and offices differ */
+function litWindows(mat: THREE.MeshStandardMaterial) {
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.glow = glow;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform float glow;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      if (glow > 0.) { vec3 cell = floor(vWp / vec3(2.6, 3.6, 2.6)); float h = fract(sin(dot(cell, vec3(12.99, 78.23, 37.72))) * 43758.55);
+        totalEmissiveRadiance += vec3(1., .66, .34) * step(.4, h) * glow * (.22 + .45 * fract(h * 7.3)); }`);
+  };
+  return mat;
+}
 export function buildingMaterials(t: Tex): Record<Mat, THREE.MeshStandardMaterial> {
   const rep = (x: THREE.Texture, s: number) => { const c = x.clone(); c.repeat.set(s, s); return c; };
   return {
     stucco: new THREE.MeshStandardMaterial({ color: new THREE.Color(1.18, 1.14, 1.1), map: rep(t.stucco, 0.4), normalMap: rep(t.stucco_n, 0.6), normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.95, vertexColors: true }),
     tile: new THREE.MeshStandardMaterial({ map: t.tile, normalMap: t.tile_n, roughness: 0.88, vertexColors: true }),
     plain: new THREE.MeshStandardMaterial({ roughness: 0.75, vertexColors: true }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x27302f, roughness: 0.07, metalness: 0.25, envMapIntensity: 1.1 }),
+    glass: litWindows(new THREE.MeshStandardMaterial({ color: 0x27302f, roughness: 0.07, metalness: 0.25, envMapIntensity: 1.1 })),
     slats: new THREE.MeshStandardMaterial({ color: new THREE.Color(1.9, 1.85, 1.8), map: t.slats, roughness: 0.85, vertexColors: true }),
     panel: new THREE.MeshStandardMaterial({ color: 0x1c2f4d, roughness: 0.22, metalness: 0.35, envMapIntensity: 0.9 }),
     concrete: new THREE.MeshStandardMaterial({ map: rep(t.concrete, 1 / 3), roughness: 0.95, vertexColors: true }),

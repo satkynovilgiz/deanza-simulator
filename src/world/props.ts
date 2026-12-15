@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Frame, Mesher, type Mat } from './mesher';
 import { pointInPoly, rng, type Manifest, type P2 } from './data';
 import type { Terrain } from './terrain';
+import { glow } from './materials';
 import type { Collider, Sign } from './buildings';
 import { wind } from './materials';
 
@@ -118,6 +119,13 @@ export function buildProps(m: Manifest, ter: Terrain, M: Mesher, col: Collider[]
   const pg = new THREE.CylinderGeometry(0.045, 0.075, 3.9, 8); pg.translate(0, 1.95, 0); const dg = new THREE.SphereGeometry(0.27, 14, 7, 0, 7, 0, 1.6); dg.translate(0, 3.92, 0);
   const PI = new THREE.InstancedMesh(pg, new THREE.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.5 }), lp.length), DI = new THREE.InstancedMesh(dg, new THREE.MeshStandardMaterial({ color: 0xeeeae0, roughness: 0.5, side: THREE.DoubleSide }), lp.length);
   lp.forEach(([e, n], i) => { const z = y(e, n), x = new THREE.Matrix4().setPosition(e, z - 0.05, -n); PI.setMatrixAt(i, x); DI.setMatrixAt(i, x); cbox(e, n, z, z + 3.9, 0.1, 0.1); }); PI.castShadow = DI.castShadow = true; group.add(PI, DI);
+  // after dark the domes glow and each lamp lays a soft pool of light on the path: no real lights, so a hundred lamps cost two draw calls
+  (DI.material as THREE.MeshStandardMaterial).onBeforeCompile = (s) => { s.uniforms.glow = glow; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float glow;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .86, .64) * glow * 4.;'); };
+  const pc = document.createElement('canvas'); pc.width = pc.height = 64; const px = pc.getContext('2d')!, rg = px.createRadialGradient(32, 32, 0, 32, 32, 32); rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.35, 'rgba(255,255,255,.55)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); px.fillStyle = rg; px.fillRect(0, 0, 64, 64);
+  const lampPoolMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(pc), color: 0xffc98c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, fog: true });
+  lampPoolMat.onBeforeCompile = (s) => { s.uniforms.glow = glow; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float glow;').replace('#include <opaque_fragment>', 'outgoingLight *= glow * .55;\n#include <opaque_fragment>'); };
+  const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2), lampPoolMat, lp.length); pool.name = 'lampPools'; pool.visible = false; pool.renderOrder = 2;
+  lp.forEach(([e, n], i) => pool.setMatrixAt(i, new THREE.Matrix4().setPosition(e, y(e, n) + 0.04, -n))); pool.computeBoundingSphere(); group.add(pool);
 
   // ---- fences and walls from OSM
   const ch = document.createElement('canvas'); ch.width = ch.height = 64; const cg = ch.getContext('2d')!; cg.strokeStyle = '#3a3f3c'; cg.lineWidth = 5;

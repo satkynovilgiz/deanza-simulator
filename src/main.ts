@@ -22,7 +22,7 @@ import { centroid, parseManifest, pointInPoly, type P2 } from './world/data';
 import { buildingMaterials, groundMaterial, loadTextures, wind } from './world/materials';
 import { buildProps, FOUNTAIN, signMesh } from './world/props';
 import { grandstand, parking, sports } from './world/site';
-import { Sky, type TimeKey } from './world/sky';
+import { Sky, TIME_NAMES, type TimeKey } from './world/sky';
 import { Terrain } from './world/terrain';
 import { Forest, Undergrowth } from './world/trees';
 
@@ -39,14 +39,14 @@ const Q = {
 type Quality = keyof typeof Q;
 const SKEY = 'deanza.settings.v1', S: Settings & { time: TimeKey } = { sensitivity: 1, invertY: false, toggleRun: false, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, pointerLock: false, volume: 0.7, muted: false, quality: touch ? 'low' : 'medium', minimap: true, time: 'afternoon' };
 try { const v = JSON.parse(localStorage.getItem(SKEY) ?? '{}') as Record<string, unknown>; for (const k of Object.keys(S) as (keyof typeof S)[]) if (typeof v[k] === typeof S[k]) (S as unknown as Record<string, unknown>)[k] = v[k]; } catch { /* defaults */ }
-if (!(S.quality in Q)) S.quality = 'medium'; if (!['morning', 'afternoon', 'sunset'].includes(S.time)) S.time = 'afternoon';
+if (!(S.quality in Q)) S.quality = 'medium'; if (!(S.time in TIME_NAMES)) S.time = 'afternoon';
 const save = () => { try { localStorage.setItem(SKEY, JSON.stringify(S)); } catch { /* private mode */ } };
 
 /** Where the character first stands: south-west corner of the Campus Center, in the shade at the edge of the main quad, facing the Library steps. */
 const SPAWN = { x: 15.4, z: -14.4, heading: Math.atan2(-17.6 - 15.4, -4.5 + 14.4) };
 /** Opening view: the whole campus from the south-west, with the valley behind it. */
 const OVERVIEW: Pose = { x: 40, z: 105, dist: 1000, az: 0.5, tilt: 0.86 };
-const TIME_NAMES: Record<TimeKey, string> = { morning: 'Morning', afternoon: 'Afternoon', sunset: 'Sunset' }, TIME_KEYS = Object.keys(TIME_NAMES) as TimeKey[];
+const TIME_KEYS = Object.keys(TIME_NAMES) as TimeKey[];
 type Mode = 'map' | 'enter' | 'play' | 'leave';
 class NoWebGL extends Error {}
 
@@ -169,7 +169,7 @@ async function boot() {
     else if (a === 'interact') { const n = [...props.labels].sort((x, y) => Math.hypot(x.x - player.pos.x, x.z - player.pos.z) - Math.hypot(y.x - player.pos.x, y.z - player.pos.z))[0], d = b.doors.map((x) => ({ x, d: Math.hypot(x.pos[0] - player.pos.x, -x.pos[1] - player.pos.z) })).sort((x, y) => x.d - y.d)[0]; if (d && d.d < 4) hint(`${byId.get(d.x.id)!.name || 'This building'}: interiors are not modelled.`); else if (n && Math.hypot(n.x - player.pos.x, n.z - player.pos.z) < 9) hint(n.text); else hint('Nothing to interact with here.'); }
   };
   const input = new Input(canvas, S, act, $('#pad'), $('#knob'), $('#tjump')); document.querySelectorAll<HTMLElement>('[data-act]').forEach((x) => x.addEventListener('click', () => { act(x.dataset.act!); x.blur(); }));
-  const form = $<HTMLFormElement>('#settings'), tintFar = () => { forest.farMat.uniforms.tint.value.set(S.time === 'sunset' ? 0xe0b08a : S.time === 'morning' ? 0xf2e6d0 : 0xf4f0dc); }; tintFar();
+  const form = $<HTMLFormElement>('#settings'), tintFar = () => { forest.farMat.uniforms.tint.value.copy(sky.far); const pools = scene.getObjectByName('lampPools'); if (pools) pools.visible = sky.key === 'dusk' || sky.key === 'night'; }; tintFar();
   /** applies a preset without a reload; only multisampling and leaf density wait for the next load */
   const setQuality = (k: Quality) => {
     q = Q[k]; scale = Math.min(devicePixelRatio, q.dpr); under.q = q.under; dirty = true; scaleT = 0; wake(1);
@@ -184,7 +184,7 @@ async function boot() {
   $('#m-map').onclick = toMap; $('#m-walk').onclick = () => walk(null); $('#m-set').onclick = () => show('#dlg-pause'); $('#credits').onclick = () => show('#dlg-credits'); $('#p-look').onclick = look; $('#p-reset').onclick = () => { $<HTMLDialogElement>('#dlg-pause').close(); player.restore(); }; $('#gstop').onclick = clear;
   const overview = (): Pose => ({ ...OVERVIEW, dist: innerWidth < innerHeight ? 1350 : OVERVIEW.dist });
   $('#c-north').onclick = () => orbit.face(0); $('#c-tilt').onclick = () => orbit.face(orbit.cur.az, orbit.cur.tilt > 0.15 ? 0 : 0.9); $('#c-in').onclick = () => orbit.flyTo({ dist: orbit.goal.dist / 1.7 }); $('#c-out').onclick = () => orbit.flyTo({ dist: orbit.goal.dist * 1.7 }); $('#c-home').onclick = () => orbit.flyTo(overview());
-  $('#c-time').onclick = () => { setTime(TIME_KEYS[(TIME_KEYS.indexOf(S.time) + 1) % 3]); save(); hint(TIME_NAMES[S.time], 1.6); };
+  $('#c-time').onclick = () => { setTime(TIME_KEYS[(TIME_KEYS.indexOf(S.time) + 1) % TIME_KEYS.length]); save(); hint(TIME_NAMES[S.time], 1.6); };
   document.querySelectorAll('dialog').forEach((d) => { d.addEventListener('close', () => { ready(); wake(); if (mode === 'play') canvas.focus(); }); d.querySelector<HTMLButtonElement>('.close')?.addEventListener('click', () => d.close()); });
   for (const el of form.elements as unknown as Iterable<HTMLInputElement | HTMLSelectElement>) { const k = el.name as keyof typeof S; if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = S[k] as boolean; else el.value = String(S[k]); el.addEventListener('input', () => { (S as unknown as Record<string, unknown>)[k] = el instanceof HTMLInputElement ? (el.type === 'checkbox' ? el.checked : +el.value) : el.value; save(); if (k === 'time') setTime(S.time); if (k === 'quality') setQuality(S.quality); if (k === 'minimap') $('#mini').hidden = !S.minimap; snd.apply(); }); }
   form.addEventListener('submit', (e) => e.preventDefault());

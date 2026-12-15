@@ -22,6 +22,9 @@ const VIEWS = [
   { name: '15-mobile', phone: true },
   { name: '16-golden-hour', x: 2, z: -4, dist: 260, az: 300, tilt: 62, time: 'sunset' },
   { name: '17-night', x: 2, z: -4, dist: 260, az: 300, tilt: 62, time: 'night' },
+  { name: '18-blue-hour', x: 2, z: -4, dist: 260, az: 300, tilt: 62, time: 'dusk' },
+  { name: '19-night-quad', eye: [-14, 2.2, 16], look: [8, 2, -6], time: 'night' },
+  { name: '20-midday', x: 2, z: -4, dist: 260, az: 300, tilt: 62, time: 'midday' },
 ].filter((v) => !only.length || only.some((o) => v.name.includes(o)));
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const open = async (phone) => {
