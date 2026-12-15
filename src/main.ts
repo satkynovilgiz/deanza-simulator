@@ -145,7 +145,7 @@ async function boot() {
     hover = null; hoverFx.set([]); pickFx.set(k === 'map' && ui.selected?.b ? [ui.selected.b] : []); matchFx.set(k === 'map' ? [...matches].map((i) => byId.get(i)!) : []);
     if (route) drawRoute(route.pts); dirty = true; scaleT = 0; wake(1); ready();
   };
-  const begin = (k: 'enter' | 'leave', T: number) => { from.p.copy(cam.position); from.q.copy(cam.quaternion); from.fov = cam.fov; trans = 0; transT = S.reducedMotion ? 0.001 : T; setMode(k); };
+  const begin = (k: 'enter' | 'leave', T: number) => { from.p.copy(cam.position); from.q.copy(cam.quaternion); from.fov = cam.fov; trans = 0; transId++; transT = S.reducedMotion ? 0.001 : T; setMode(k); };
   /** drops to walking height, at a chosen place or wherever the character already stands */
   const walk = (p: Place | null) => {
     if (mode !== 'map') return; snd.start();
@@ -200,8 +200,25 @@ async function boot() {
     const right = new THREE.Vector3(-Math.cos(y), 0, Math.sin(y)), sh = ph.cameraCast(head, right, 0.42), o = head.clone().addScaledVector(right, sh * 0.9), want = input.zoom * (ride ? 1.25 : 1), back = dir.clone().negate(), hit = Math.max(0.35, ph.cameraCast(o, back, want)); dist = snap ? hit : hit < dist ? Math.max(hit, dist - dt * 30) : dist + (hit - dist) * (1 - Math.exp(-dt * 5)); if (hit < dist) dist = hit; camP.copy(o).addScaledVector(back, dist); camP.y = Math.max(camP.y, ter.at(camP.x, camP.z) + 0.25); tgt.copy(o).addScaledVector(dir, 4); av.root.visible = dist > 0.7;
   };
   /** Between the two cameras: cross the ground first, then come down, so the view arrives from above rather than through a wall. */
+  // Flights between the air and the ground follow one curve through a waypoint chosen so the camera stays out of tree crowns, buildings and the ground.
+  const way = new THREE.Vector3(), bq = new THREE.Vector3(); let wayFor = -1, transId = 0;
+  const crown = (q: THREE.Vector3) => { for (const t of forest.items) { if (Math.abs(q.x - t.x) > t.r + 1 || Math.abs(q.z - t.z) > t.r + 1) continue; const dx = (q.x - t.x) / (t.r + 0.9), dz = (q.z - t.z) / (t.r + 0.9), dy = (q.y - (t.y + t.h * 0.6)) / (t.h * 0.42 + 0.9); if (dx * dx + dy * dy + dz * dz < 1) return true; } return false; };
+  const bez = (a: THREE.Vector3, w: THREE.Vector3, z: THREE.Vector3, u: number, o: THREE.Vector3) => o.copy(a).multiplyScalar((1 - u) ** 2).addScaledVector(w, 2 * u * (1 - u)).addScaledVector(z, u * u);
+  const pickWay = (a: THREE.Vector3, z: THREE.Vector3, zq: THREE.Quaternion) => {
+    const f = new THREE.Vector3(0, 0, -1).applyQuaternion(zq), az0 = Math.atan2(-f.x, -f.z), D = THREE.MathUtils.clamp(a.distanceTo(z) * 0.3, 20, 90), R = Math.PI / 180, c: { w: THREE.Vector3; cost: number }[] = [];
+    [0, 40, -40, 80, -80, 130, -130, 180].forEach((o, i) => [22, 36, 50, 64, 80].forEach((el, j) => { const az = az0 + o * R; c.push({ w: new THREE.Vector3(Math.cos(el * R) * Math.sin(az), Math.sin(el * R), Math.cos(el * R) * Math.cos(az)).multiplyScalar(D).add(z), cost: Math.ceil(i / 2) + j * 0.9 }); }));
+    let best = c[0].w, bestHits = Infinity; const prev = new THREE.Vector3();
+    for (const { w } of c.sort((x, y) => x.cost - y.cost)) {
+      let hits = 0; bez(a, w, z, 0.3, prev);
+      for (let k = 1; k <= 42 && hits < bestHits; k++) { const u = 0.3 + (0.7 * k) / 42; bez(a, w, z, u, bq); if (crown(bq) || (u < 0.97 && bq.y < ter.at(bq.x, bq.z) + 0.8) || (k % 2 === 0 && ph.blocked(prev, bq))) hits++; if (k % 2 === 0) prev.copy(bq); }
+      if (hits < bestHits) { bestHits = hits; best = w; } if (!hits) break;
+    }
+    way.copy(best);
+  };
   const blend = (e: number, a: THREE.Vector3, aq: THREE.Quaternion, z: THREE.Vector3, zq: THREE.Quaternion) => {
-    const D = Math.max(4, a.distanceTo(z) / 2.5), f = (k: number) => (Math.pow(D, 1 - k) - 1) / (D - 1), h = f(Math.min(1, e * 1.18)), v = f(e); cam.position.set(z.x + (a.x - z.x) * h, z.y + (a.y - z.y) * v, z.z + (a.z - z.z) * h); cam.quaternion.slerpQuaternions(aq, zq, e * e * (3 - 2 * e));
+    if (wayFor !== transId) { wayFor = transId; pickWay(a, z, zq); }
+    // paced on a log scale, so the long drop from altitude is quick and the last metres are slow
+    const D = Math.max(4, a.distanceTo(z) / 2.5), f = (k: number) => (Math.pow(D, 1 - k) - 1) / (D - 1); bez(a, way, z, 1 - f(e), cam.position); cam.quaternion.slerpQuaternions(aq, zq, e * e * (3 - 2 * e));
   };
   const fovWalk = () => (innerWidth < innerHeight ? 70 : 58);
   const lens = (map: boolean, d: number, fov: number) => { cam.near = map ? Math.max(0.3, d * 0.02) : 0.12; cam.far = map ? 16000 : 1400; cam.fov = fov; cam.updateProjectionMatrix(); sky.range(map, d); if (ctx) ctx.far.visible = map; };
@@ -265,7 +282,7 @@ async function boot() {
   bar.style.width = '100%'; cam.position.copy(orbit.pos); cam.quaternion.copy(orbit.quat); lens(true, 1000, orbit.fov); cam.updateMatrixWorld(); forest.update(cam, new THREE.Vector3(), true, true); await r.compileAsync(scene, cam); setMode('map'); $('#modes').hidden = false; requestAnimationFrame(frame);
   let linked: Place | null = null; try { if (location.hash.length > 1) linked = nav.search(decodeURIComponent(location.hash.slice(1)))[0]?.place ?? null; } catch { /* malformed link */ }
   setTimeout(() => { $('#load').classList.add('gone'); setTimeout(() => ($('#load').hidden = true), 750); if (linked) ui.choose(linked); else if (!ui.selected) orbit.flyTo(overview()); }, 60);
-  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
+  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
 }
 
 async function flat(notice: string) { const m = parseManifest(await (await fetchOk('world/campus.json')).json()), f = startFlat(m, { e: SPAWN.x, n: -SPAWN.z }, notice); if (params.has('test')) Object.assign(window, { __flat: f }); }
