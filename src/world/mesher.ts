@@ -6,7 +6,7 @@ class Buf { p: number[] = []; n: number[] = []; u: number[] = []; c: number[] = 
 export function fine<T>(m: Mesher, f: () => T): T { const was = m.detail; m.detail = true; try { return f(); } finally { m.detail = was; } }
 /** Collects world-space geometry per material and spatial cell, then merges to a few draw calls. */
 export class Mesher {
-  cell = 110; bufs = new Map<string, Buf>();
+  cell = 260; bufs = new Map<string, Buf>();
   /** while set, geometry goes into separate meshes that are hidden from far away (mullions, tile ends, rails) */
   detail = false;
   constructor(private cells = true) {}
