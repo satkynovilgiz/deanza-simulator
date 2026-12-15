@@ -35,6 +35,12 @@ describe('movement', () => {
   it('recovers when the player ends up below ground', () => { const p = make(); p.place(SPAWN.x, SPAWN.z, 0); p.pos.y -= 5; run(p, {}, 0.2); expect(p.pos.y).toBeGreaterThan(0); });
   it('spawns on clear ground', () => { const p = make(); expect(p.place(SPAWN.x, SPAWN.z, 0)).toBe(true); run(p, {}, 0.5); expect(Math.abs(p.pos.y - ter.at(p.pos.x, p.pos.z))).toBeLessThan(0.15); });
   it('walks at 1.5 m/s and runs at 4.5 m/s', () => { for (const [r, v] of [[false, 1.5], [true, 4.5]] as const) { const p = make(); p.place(SPAWN.x, SPAWN.z, 0); run(p, { y: 1, yaw: -1.9, run: r }, 1.2); expect(Math.hypot(p.vel.x, p.vel.z)).toBeCloseTo(v, 1); } });
+  it('holds walking speed on every step of the browser test path and reaches it in seven steps', () => {
+    // the browser test once read 1.30 m/s: exactly six steps of acceleration from standing (6 × 13 m/s² / 60), i.e. one capped frame after a stall, not a slowdown
+    const p = make(); expect(p.place(SPAWN.x, SPAWN.z, -1.28)).toBe(true); run(p, {}, 0.3); const v: number[] = [];
+    for (let i = 0; i < 180; i++) { p.step({ ...IDLE, y: 1, yaw: -1.28 }); v.push(Math.hypot(p.vel.x, p.vel.z)); }
+    expect(v[5]).toBeCloseTo(1.3, 2); expect(Math.min(...v.slice(6))).toBeGreaterThan(1.49); expect(Math.max(...v)).toBeLessThan(1.501);
+  });
   it('jumps from any spot on the quad, standing or just after walking', () => { const bad: string[] = []; let n = 0; for (let x = -15; x <= 22; x += 1.3) for (let z = -17; z <= 8; z += 1.7) { const p = make(); if (!p.place(x, z, 0)) continue; run(p, { y: 1, yaw: x }, 0.4); run(p, {}, 0.6); const y = p.pos.y; let hi = y; p.step({ ...IDLE, jump: true }); for (let i = 0; i < 40; i++) { p.step(IDLE); hi = Math.max(hi, p.pos.y); } n++; if (hi < y + 0.4) bad.push(`${x.toFixed(1)},${z.toFixed(1)}:${(hi - y).toFixed(2)}`); } expect(n).toBeGreaterThan(250); expect(bad).toEqual([]); });
   it('cannot walk through the Campus Center wall', () => { const p = make(); expect(p.place(30, -18, 0)).toBe(true); run(p, { y: 1, yaw: Math.PI, run: true }, 8); expect(nav.buildingAt(p.pos.x, -p.pos.z)?.cores.some((c) => pointInPoly(p.pos.x, -p.pos.z, c)) ?? false).toBe(false); });
   it('climbs the Library steps to the landing', () => { const p = make(); expect(p.place(-16, -4.5, 0)).toBe(true); run(p, { y: 1, yaw: -Math.PI / 2 }, 5.2); expect(p.pos.x).toBeLessThan(-21); expect(p.pos.y).toBeGreaterThan(1.45); });
