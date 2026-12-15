@@ -2,12 +2,16 @@ import * as THREE from 'three';
 export type Mat = 'stucco' | 'tile' | 'plain' | 'glass' | 'slats' | 'concrete' | 'panel';
 type V3 = [number, number, number];
 class Buf { p: number[] = []; n: number[] = []; u: number[] = []; c: number[] = []; i: number[] = []; }
+/** runs `f` with fine detail routed to the far-culled meshes */
+export function fine<T>(m: Mesher, f: () => T): T { const was = m.detail; m.detail = true; try { return f(); } finally { m.detail = was; } }
 /** Collects world-space geometry per material and spatial cell, then merges to a few draw calls. */
 export class Mesher {
   cell = 110; bufs = new Map<string, Buf>();
+  /** while set, geometry goes into separate meshes that are hidden from far away (mullions, tile ends, rails) */
+  detail = false;
   constructor(private cells = true) {}
   private buf(m: Mat, x: number, z: number) {
-    const k = this.cells ? `${m}|${Math.floor(x / this.cell)}|${Math.floor(z / this.cell)}` : m; let b = this.bufs.get(k);
+    const k = (this.cells ? `${m}|${Math.floor(x / this.cell)}|${Math.floor(z / this.cell)}` : m) + (this.detail ? '|d' : ''); let b = this.bufs.get(k);
     if (!b) this.bufs.set(k, (b = new Buf())); return b;
   }
   /** planar polygon fan / triangulated; pts counter-clockwise seen from the front. uv in metres along the plane. */
@@ -34,7 +38,7 @@ export class Mesher {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3)); geo.setIndex(b.i);
-      const name = k.split('|')[0] as Mat, me = new THREE.Mesh(geo, mats[name]); me.castShadow = name !== 'glass' && name !== 'slats' && name !== 'panel'; me.receiveShadow = true; me.matrixAutoUpdate = false; me.name = k; g.add(me);
+      const name = k.split('|')[0] as Mat, me = new THREE.Mesh(geo, mats[name]); me.castShadow = name !== 'glass' && name !== 'slats' && name !== 'panel'; me.receiveShadow = true; me.matrixAutoUpdate = false; me.name = k; me.userData.detail = k.endsWith('|d'); geo.computeBoundingSphere(); g.add(me);
     }
     this.bufs.clear(); return g;
   }

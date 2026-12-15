@@ -60,7 +60,7 @@ async function boot() {
   const ctx = await loadSurroundings(BASE, m, ter, aniso).catch((e: unknown) => { console.warn(e); return null; }); tick(); await yieldUI();
   const st = [s1.c, s2.c].map((c) => { const t = new THREE.CanvasTexture(c); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; return t; });
   const ground = groundMaterial(tex, st[0], st[1], m), groundNear = ter.build(ground), groundFar = ter.buildFar(ground); scene.add(groundNear, groundFar); tick(); await yieldUI();
-  const b = new CampusBuilder(); for (const x of m.buildings) b.add(x); const props = buildProps(m, ter, b.m, b.colliders); grandstand(ter, b.m, b.colliders); const lots = parking(m, ter, b.colliders); const fields = sports(ter, S.quality === 'low' ? 0.6 : 1), bmesh = b.m.build(buildingMaterials(tex)); scene.add(lots, fields, bmesh, props.group); for (const s of b.signs) scene.add(signMesh(s));
+  const b = new CampusBuilder(); for (const x of m.buildings) b.add(x); const props = buildProps(m, ter, b.m, b.colliders); grandstand(ter, b.m, b.colliders); const lots = parking(m, ter, b.colliders); const fields = sports(ter, S.quality === 'low' ? 0.6 : 1), bmesh = b.m.build(buildingMaterials(tex)), details = bmesh.children.filter((c) => c.userData.detail) as THREE.Mesh[]; scene.add(lots, fields, bmesh, props.group); for (const s of b.signs) scene.add(signMesh(s));
   for (const [e, n, h, rad, k] of m.trees) if (k < 2) b.colliders.push({ t: 'box', x: e, y: ter.at(e, -n) + 1.5, z: -n, hx: k ? 0.12 + rad * 0.03 : 0.42, hy: 2, hz: k ? 0.12 + rad * 0.03 : 0.42, yaw: h }); tick(); await yieldUI();
   const inCampus = (x: number, z: number) => pointInPoly(x, -z, m.campus), sky = new Sky(scene, r, tex.concrete, q.shadow); sky.set(S.time);
   const forest = new Forest(m, ter, tex, r, q.dens); forest.farMat.uniforms.sd.value = sky.dir; scene.add(forest.group); if (ctx) { scene.add(ctx.group); forest.addSurroundings(ctx.trees); }
@@ -232,6 +232,8 @@ async function boot() {
     if (wide) { if (dirty) r.shadowMap.needsUpdate = true; dirty = false; } else { fc++; if (dirty || S.quality !== 'low' || fc % 2 === 0) { r.shadowMap.needsUpdate = dirty || sp > 0.02 || !player.grounded || fc % 3 === 0; dirty = false; } }
     if (route && mode === 'map') { const rw = Math.max(0.5, reach * 0.0042); if (Math.abs(rw / routeW - 1) > 0.2) { routeW = rw; drawRoute(route.pts); } }
     if (pin.visible) { const k = mode === 'map' ? Math.max(1, reach * 0.02) : 1; pin.scale.setScalar(k); pin.rotation.y = onMap ? 0 : time * 1.2; pin.position.y = surfaceY(pin.position.x, -pin.position.z) + (k > 1 ? k * 0.5 : 2.6) + (S.reducedMotion || onMap ? 0 : Math.sin(time * 2) * 0.12); }
+    // fine building detail only near the camera: past a few hundred metres it is smaller than a pixel
+    for (const d of details) { const s = d.geometry.boundingSphere!; d.visible = cam.position.distanceTo(s.center) - s.radius < 330; }
     r.info.reset(); r.render(scene, cam);
     if (mode === 'map') {
       labels.move('you', [player.pos.x, player.pos.y + 2.1, player.pos.z]); const f = new Set(matches); if (ui.selected) f.add(ui.selected.id); if (hover) f.add(hover); if (!dbg) labels.update(cam, innerWidth, innerHeight, reach, f, matches.size > 0);
