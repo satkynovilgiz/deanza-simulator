@@ -1,5 +1,5 @@
 import type { Intent } from './player';
-export interface Settings { sensitivity: number; invertY: boolean; toggleRun: boolean; reducedMotion: boolean; pointerLock: boolean; volume: number; muted: boolean; quality: 'low' | 'medium' | 'high'; minimap: boolean }
+export interface Settings { sensitivity: number; invertY: boolean; toggleRun: boolean; reducedMotion: boolean; pointerLock: boolean; volume: number; muted: boolean; quality: 'low' | 'medium' | 'high' | 'ultra'; minimap: boolean }
 type Act = 'bike' | 'interact' | 'map' | 'view' | 'reset' | 'pause' | 'wave' | 'dev';
 const KEYS: Record<string, Act> = { KeyB: 'bike', KeyE: 'interact', KeyM: 'map', KeyV: 'view', KeyR: 'reset', Escape: 'pause', KeyG: 'wave', F8: 'dev' };
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));

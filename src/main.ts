@@ -28,7 +28,15 @@ import { Forest, Undergrowth } from './world/trees';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const BASE = import.meta.env.BASE_URL, touch = matchMedia('(pointer: coarse)').matches, params = new URLSearchParams(location.search);
-const Q = { low: { dpr: touch ? 1.3 : 0.85, shadow: 1024, r: 42, near: 34, dens: 0.6, under: 0.5 }, medium: { dpr: 1, shadow: 2048, r: 62, near: 55, dens: 1, under: 0.8 }, high: { dpr: 1.75, shadow: 4096, r: 85, near: 95, dens: 1.35, under: 1 } } as const;
+/** Quality presets. `aa`: multisampling, fixed when the page loads. `still`: resolution multiplier for the frame drawn once the map stops moving,
+ *  which also smooths edges when multisampling is off. `mapShadow`: shadow map size for the aerial view. Everything except `aa` and `dens` applies at once. */
+const Q = {
+  low: { aa: false, dpr: touch ? 1.3 : 0.85, still: 1.25, shadow: 1024, mapShadow: 2048, r: 42, near: 34, dens: 0.6, under: 0.5 },
+  medium: { aa: false, dpr: 1, still: 1.5, shadow: 2048, mapShadow: 4096, r: 62, near: 55, dens: 1, under: 0.8 },
+  high: { aa: true, dpr: 1.75, still: 1.2, shadow: 4096, mapShadow: 4096, r: 85, near: 95, dens: 1.35, under: 1 },
+  ultra: { aa: true, dpr: 2, still: 1.25, shadow: 4096, mapShadow: 8192, r: 110, near: 140, dens: 1.6, under: 1.2 },
+} as const;
+type Quality = keyof typeof Q;
 const SKEY = 'deanza.settings.v1', S: Settings & { time: TimeKey } = { sensitivity: 1, invertY: false, toggleRun: false, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, pointerLock: false, volume: 0.7, muted: false, quality: touch ? 'low' : 'medium', minimap: true, time: 'afternoon' };
 try { const v = JSON.parse(localStorage.getItem(SKEY) ?? '{}') as Record<string, unknown>; for (const k of Object.keys(S) as (keyof typeof S)[]) if (typeof v[k] === typeof S[k]) (S as unknown as Record<string, unknown>)[k] = v[k]; } catch { /* defaults */ }
 if (!(S.quality in Q)) S.quality = 'medium'; if (!['morning', 'afternoon', 'sunset'].includes(S.time)) S.time = 'afternoon';
@@ -48,8 +56,8 @@ async function bitmap(u: string) { const b = await createImageBitmap(await (awai
 async function boot() {
   const bar = $<HTMLElement>('#bar i'), txt = $('#loadtext'); let done = 0; const total = 22, tick = () => { done++; bar.style.width = `${Math.min(100, (done / total) * 100)}%`; };
   const canvas = $<HTMLCanvasElement>('#view'); let r: THREE.WebGLRenderer;
-  try { if (params.has('2d')) throw new Error('2D map requested'); r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch { throw new NoWebGL(); }
-  const q = Q[S.quality]; r.setPixelRatio(Math.min(devicePixelRatio, q.dpr)); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; r.info.autoReset = false;
+  try { if (params.has('2d')) throw new Error('2D map requested'); r = new THREE.WebGLRenderer({ canvas, antialias: Q[S.quality].aa, powerPreference: 'high-performance' }); } catch { throw new NoWebGL(); }
+  let q: (typeof Q)[Quality] = Q[S.quality]; const AA = q.aa, DENS = q.dens; r.setPixelRatio(Math.min(devicePixelRatio, q.dpr)); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; r.info.autoReset = false;
   const aniso = Math.min(8, r.capabilities.getMaxAnisotropy()), seen = <T>(x: T) => { tick(); return x; };
   const [raw, hb, s1, s2, tex] = await Promise.all([fetchOk('world/campus.json').then((x) => x.json()).then(seen), fetchOk('world/height.bin').then((x) => x.arrayBuffer()).then(seen), bitmap('world/surf1.webp').then(seen), bitmap('world/surf2.webp').then(seen), loadTextures(BASE, aniso, tick)]);
   txt.textContent = 'Building campus…'; const yieldUI = () => new Promise((f) => setTimeout(f, 0)); await yieldUI();
@@ -162,6 +170,11 @@ async function boot() {
   };
   const input = new Input(canvas, S, act, $('#pad'), $('#knob'), $('#tjump')); document.querySelectorAll<HTMLElement>('[data-act]').forEach((x) => x.addEventListener('click', () => { act(x.dataset.act!); x.blur(); }));
   const form = $<HTMLFormElement>('#settings'), tintFar = () => { forest.farMat.uniforms.tint.value.set(S.time === 'sunset' ? 0xe0b08a : S.time === 'morning' ? 0xf2e6d0 : 0xf4f0dc); }; tintFar();
+  /** applies a preset without a reload; only multisampling and leaf density wait for the next load */
+  const setQuality = (k: Quality) => {
+    q = Q[k]; scale = Math.min(devicePixelRatio, q.dpr); under.q = q.under; dirty = true; scaleT = 0; wake(1);
+    if (q.aa !== AA || q.dens !== DENS) hint('Most settings changed now. Edge smoothing and leaf detail change after a reload.', 4);
+  };
   const setTime = (k: TimeKey) => { S.time = k; sky.set(k); tintFar(); (form.elements.namedItem('time') as HTMLSelectElement).value = k; dirty = true; wake(); };
   window.addEventListener('keydown', (e) => {
     const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName); if (e.ctrlKey || e.metaKey || e.altKey || typing || modal()) return;
@@ -173,7 +186,7 @@ async function boot() {
   $('#c-north').onclick = () => orbit.face(0); $('#c-tilt').onclick = () => orbit.face(orbit.cur.az, orbit.cur.tilt > 0.15 ? 0 : 0.9); $('#c-in').onclick = () => orbit.flyTo({ dist: orbit.goal.dist / 1.7 }); $('#c-out').onclick = () => orbit.flyTo({ dist: orbit.goal.dist * 1.7 }); $('#c-home').onclick = () => orbit.flyTo(overview());
   $('#c-time').onclick = () => { setTime(TIME_KEYS[(TIME_KEYS.indexOf(S.time) + 1) % 3]); save(); hint(TIME_NAMES[S.time], 1.6); };
   document.querySelectorAll('dialog').forEach((d) => { d.addEventListener('close', () => { ready(); wake(); if (mode === 'play') canvas.focus(); }); d.querySelector<HTMLButtonElement>('.close')?.addEventListener('click', () => d.close()); });
-  for (const el of form.elements as unknown as Iterable<HTMLInputElement | HTMLSelectElement>) { const k = el.name as keyof typeof S; if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = S[k] as boolean; else el.value = String(S[k]); el.addEventListener('input', () => { (S as unknown as Record<string, unknown>)[k] = el instanceof HTMLInputElement ? (el.type === 'checkbox' ? el.checked : +el.value) : el.value; save(); if (k === 'time') setTime(S.time); if (k === 'quality') hint('Graphics quality applies after a reload.'); if (k === 'minimap') $('#mini').hidden = !S.minimap; snd.apply(); }); }
+  for (const el of form.elements as unknown as Iterable<HTMLInputElement | HTMLSelectElement>) { const k = el.name as keyof typeof S; if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = S[k] as boolean; else el.value = String(S[k]); el.addEventListener('input', () => { (S as unknown as Record<string, unknown>)[k] = el instanceof HTMLInputElement ? (el.type === 'checkbox' ? el.checked : +el.value) : el.value; save(); if (k === 'time') setTime(S.time); if (k === 'quality') setQuality(S.quality); if (k === 'minimap') $('#mini').hidden = !S.minimap; snd.apply(); }); }
   form.addEventListener('submit', (e) => e.preventDefault());
   av.onStep = () => { const s = ter.surface(player.pos.x, player.pos.z), inB = nav.buildingAt(player.pos.x, -player.pos.z); snd.step(!inB && s.grass > 0.5 ? 'grass' : !inB && s.bed > 0.5 ? 'bed' : 'hard', Math.hypot(player.vel.x, player.vel.z)); };
   const resize = () => { const W = innerWidth, H = innerHeight; r.setSize(W, H, false); cam.aspect = W / H; orbit.resize(W, H); cam.updateProjectionMatrix(); dirty = true; wake(); }; window.addEventListener('resize', resize); resize();
@@ -224,11 +237,11 @@ async function boot() {
     const wide = dbg ? reach > 0 : mode !== 'play', fp = dbg ? (wide ? dbg.t : dbg.p) : mode === 'map' ? new THREE.Vector3(orbit.cur.x, ter.at(orbit.cur.x, orbit.cur.z), orbit.cur.z) : pos; forest.nearDist = !wide || reach < 170 ? q.near : 0; if (forest.update(cam, fp, dirty, wide)) dirty = true;
     groundFar.visible = wide && reach > 190; groundNear.visible = !groundFar.visible; under.group.visible = !wide || reach < 150; if (under.group.visible) under.update(fp);
     if (wide) { // whole-campus shadows from afar, a tighter and sharper window as the view comes down
-      const k = reach > 560 ? 4 : reach > 330 ? 3 : reach > 190 ? 2 : 1; if (k === 4) shadowAt.set(40, 8, 110); else shadowAt.copy(fp); if (k !== shadowK) { shadowK = k; dirty = true; } if (sky.follow(shadowAt, [0, 110, 190, 320, 500][k], S.quality === 'low' ? 2048 : 4096)) dirty = true;
+      const k = reach > 560 ? 4 : reach > 330 ? 3 : reach > 190 ? 2 : 1; if (k === 4) shadowAt.set(40, 8, 110); else shadowAt.copy(fp); if (k !== shadowK) { shadowK = k; dirty = true; } if (sky.follow(shadowAt, [0, 110, 190, 320, 500][k], Math.min(q.mapShadow, r.capabilities.maxTextureSize))) dirty = true;
     } else { shadowK = 0; const ahead = cam.getWorldDirection(new THREE.Vector3()).setY(0).normalize(); if (sky.follow(fp.clone().addScaledVector(ahead, q.r * 0.45), q.r, q.shadow)) dirty = true; }
     if (!onMap) props.update(dt);
     // resolution: lower while moving on slow hardware, full as soon as the map is at rest
-    const max = Math.min(devicePixelRatio, q.dpr); scaleT += dt; if (scaleT > 1.2 && !document.hidden && !still) { scaleT = 0; const nx = fps > 24 ? Math.max(0.72 * max, scale * 0.9) : fps < 17.4 && scale < max ? Math.min(max, scale * 1.04) : scale; if (Math.abs(nx - scale) > 0.01) scale = nx; } const res = still ? max : scale; if (Math.abs(r.getPixelRatio() - res) > 0.005) r.setPixelRatio(res);
+    const max = Math.min(devicePixelRatio, q.dpr); scaleT += dt; if (scaleT > 1.2 && !document.hidden && !still) { scaleT = 0; const nx = fps > 24 ? Math.max(0.72 * max, scale * 0.9) : fps < 17.4 && scale < max ? Math.min(max, scale * 1.04) : scale; if (Math.abs(nx - scale) > 0.01) scale = nx; } const res = still ? Math.min(2.5, max * q.still) : scale; if (Math.abs(r.getPixelRatio() - res) > 0.005) r.setPixelRatio(res);
     if (wide) { if (dirty) r.shadowMap.needsUpdate = true; dirty = false; } else { fc++; if (dirty || S.quality !== 'low' || fc % 2 === 0) { r.shadowMap.needsUpdate = dirty || sp > 0.02 || !player.grounded || fc % 3 === 0; dirty = false; } }
     if (route && mode === 'map') { const rw = Math.max(0.5, reach * 0.0042); if (Math.abs(rw / routeW - 1) > 0.2) { routeW = rw; drawRoute(route.pts); } }
     if (pin.visible) { const k = mode === 'map' ? Math.max(1, reach * 0.02) : 1; pin.scale.setScalar(k); pin.rotation.y = onMap ? 0 : time * 1.2; pin.position.y = surfaceY(pin.position.x, -pin.position.z) + (k > 1 ? k * 0.5 : 2.6) + (S.reducedMotion || onMap ? 0 : Math.sin(time * 2) * 0.12); }

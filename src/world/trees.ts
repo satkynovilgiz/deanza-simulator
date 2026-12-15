@@ -203,7 +203,7 @@ export class Forest {
 /** Low planting in mapped beds and grass tufts near the player: seeded filler placed only inside measured planting areas. */
 export class Undergrowth {
   group = new THREE.Group(); private shrub: THREE.InstancedMesh; private tuft: THREE.InstancedMesh; private key = '';
-  constructor(private ter: Terrain, t: Tex, private blocked: (x: number, z: number) => boolean, private q: number) {
+  constructor(private ter: Terrain, t: Tex, private blocked: (x: number, z: number) => boolean, public q: number) {
     const fix = (s: { fragmentShader: string }) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', SOFT_NORMAL); };
     const b = broad(77, 0.9, 0.62, 5, 46, 0.5, 'leaf_small', 0.02), mt = new THREE.MeshLambertMaterial({ map: t.leaf_small, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true }); mt.onBeforeCompile = fix;
     this.shrub = new THREE.InstancedMesh(b.leaf, mt, 1400);
@@ -219,7 +219,7 @@ export class Undergrowth {
     this.shrub.setColorAt(0, new THREE.Color());
   }
   update(p: THREE.Vector3) {
-    const k = `${Math.round(p.x / 5)},${Math.round(p.z / 5)}`; if (k === this.key) return; this.key = k;
+    const k = `${Math.round(p.x / 5)},${Math.round(p.z / 5)},${this.q}`; if (k === this.key) return; this.key = k;
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = V(0, 1, 0), P = V(0, 0, 0), S = V(1, 1, 1), c = new THREE.Color(), R = 46 * this.q, st = 1.15; let ns = 0, nt = 0;
     for (let i = Math.floor((p.x - R) / st); i < (p.x + R) / st; i++) for (let j = Math.floor((p.z - R) / st); j < (p.z + R) / st && ns < 1400; j++) {
       const r = rng(i * 7349 + j * 9151), x = (i + r()) * st, z = (j + r()) * st; if ((x - p.x) ** 2 + (z - p.z) ** 2 > R * R) continue;
