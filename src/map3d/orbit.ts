@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export interface Pose { x: number; z: number; dist: number; az: number; tilt: number }
-export interface OrbitOptions { ground(x: number, z: number): number; roof(x: number, z: number): number; bounds: { w: number; e: number; n: number; s: number }; reducedMotion(): boolean; onTap(x: number, y: number): void; onHover(x: number, y: number): void; onStart(): void }
+export interface OrbitOptions { ground(x: number, z: number): number; roof(x: number, z: number): number; bounds: { w: number; e: number; n: number; s: number }; reducedMotion(): boolean; onTap(x: number, y: number): void; /** double-click; return true when handled (focuses a building), otherwise the view zooms in there */ onDouble?(x: number, y: number): boolean; onHover(x: number, y: number): void; onStart(): void }
 
 export const MIN_DIST = 28, MAX_DIST = 2000;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -102,7 +102,7 @@ export class OrbitCamera {
     };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('pointerleave', () => this.on && !this.ptr.size && this.o.onHover(-1, -1));
     el.addEventListener('wheel', (e) => { if (!this.on) return; e.preventDefault(); this.o.onStart(); const p = xy(e), d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; if (e.shiftKey) this.rotateBy((d || e.deltaX) * 0.002, 0); else this.zoomBy(Math.exp(clamp(d, -240, 240) * (e.ctrlKey ? 0.008 : 0.0016)), p.x, p.y); }, { passive: false });
-    el.addEventListener('dblclick', (e) => { if (!this.on) return; const p = xy(e), h = this.hit(p.x, p.y); this.flyTo({ x: h.x, z: h.z, dist: this.goal.dist * 0.5 }); });
+    el.addEventListener('dblclick', (e) => { if (!this.on) return; const p = xy(e); if (this.o.onDouble?.(p.x, p.y)) return; const h = this.hit(p.x, p.y); this.flyTo({ x: h.x, z: h.z, dist: this.goal.dist * 0.5 }); });
     window.addEventListener('keydown', (e) => { if (!this.on || e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) || document.querySelector('dialog[open]')) return; if (/^(Arrow|Key[WASDQE]$|Shift|Equal|Minus|Numpad(Add|Subtract))/.test(e.code)) { this.keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); } });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code)); window.addEventListener('blur', () => { this.keys.clear(); this.ptr.clear(); });
   }

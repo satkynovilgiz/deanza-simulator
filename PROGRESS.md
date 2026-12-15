@@ -1,6 +1,6 @@
 # De Anza Simulator: progress
 
-Last updated 2026-12-14. Spec: `DE-ANZA-SIMULATOR.md`. Phase 3 details, screenshots and measurements: `docs/visual-quality.md`.
+Last updated 2026-12-15. Spec: `DE-ANZA-SIMULATOR.md`. Phase 4 details: `docs/phase-4-realism.md`. Phase 3: `docs/visual-quality.md`.
 
 ## Where it stands
 The 3D map is the main experience; walking is the second mode.
@@ -15,8 +15,17 @@ The 3D map is the main experience; walking is the second mode.
 | Quality presets | Low, Medium, High, Ultra; switch without a reload |
 | Surroundings: terrain, aerial image, buildings, trees | Done |
 | Flat 2D map without WebGL | Done |
-| Photo-referenced architecture | Main quad only. MLC, VPAC and the Planetarium are simplified from aerials; the rest is generic |
+| Photo-referenced architecture | Main quad only. The Planetarium dome is now modelled from lidar and the aerial; other façades away from the quad are estimates |
+| Landmark camera | Done. Picks an unblocked view of the selected building; double-click focus |
+| Guided tour | Done. Optional, 11 stops, never starts by itself |
 | Multiplayer | Deliberately not started |
+
+## Phase 4 milestones
+- A, landmark camera and double-click focus: completed.
+- B, windows and landmark architecture: partially completed. Window surrounds, interior-mapped glass and the Planetarium dome are done. Detailed Campus Center, Library, VPAC, MLC and Science work is blocked on ground-level photos. LOD levels and GLB models are not started (the lazy loader exists).
+- C, ground, water, vegetation: partially completed. Sharp lawn edges with curbs, the fountain water shader with a visibility-aware jet, and tree root flares are done. Vector pavement, joints, bark maps, wind and fountain sound are not started.
+- D, props, parking, surroundings: not started.
+- E, tour, tests, docs: completed. Speed is unchanged within noise.
 
 ## Phase 3 milestones
 - A, baseline and speed: done. The map turns at about 29–33 fps on the HD 620, up from 23–26.
@@ -25,7 +34,12 @@ The 3D map is the main experience; walking is the second mode.
 - D, camera and interface: mostly done. Done: obstacle-aware descent, share links, search honesty, label dedupe, recent searches, scale bar and time menu. Not done: inertia tuning and double-click focus.
 - E, verification: done for this round. Results below.
 
-## Last verified (2026-12-14)
+## Last verified (2026-12-15)
+- typecheck and lint clean. `npm test` 63 of 63. `npm run test:phase4` 35 of 35. `test:browser` passed. `test:descent` 0 of 20
+- `test:map`: one check, "typing lights matches in 3D", missed its 250 ms window twice while the machine was low on memory; HEAD was equally slow then. Needs a rerun on an unloaded machine
+- Medium, HD 620, 1280×720: 29–35 ms map, 18.5–21.4 ms walking, the same as before within noise
+
+## Verified 2026-12-14
 - `npm run typecheck`, `npm run lint`, `npm run build`: clean
 - `npm test`: 36 of 36
 - `npm run test:map`: all passed, real Chrome with mouse, wheel, keyboard and emulated touch, plus a run with WebGL turned off
@@ -43,15 +57,15 @@ The 3D map is the main experience; walking is the second mode.
 
 ## Known problems
 - Closer map views are about 30 fps on integrated graphics
-- Pavement edges are smooth blobs where the lidar mask is 0.9 m soft
-- Façades away from the main quad are estimates; the Planetarium dome colour is a placeholder
+- Pavement edges are sharper and lawns have curbs, but they still follow the 0.9 m lidar mask, not surveyed outlines
+- Façades away from the main quad are estimates
 - The aerial image outside the campus is soft when zoomed in
 - At night the ground away from lamps is very dark
 
 ## Next
 1. Photos of the Campus Center front, then MLC, VPAC, Science Center and ATC (see `docs/shot-list.md`), to replace estimated façades
-2. Vector outlines for paths and lawns, for sharp pavement edges
-3. Fountain water: animated surface and sound
+2. Milestone D: props, parking detail, surroundings blending
+3. Vector outlines for paths and lawns; fountain sound
 4. Speed: `node tests/browser/perf-layers.mjs medium --layers` shows the cost of each layer
 
 ## Good to know

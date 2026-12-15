@@ -32,6 +32,9 @@
   </div>
 </main>
 <div id="modes" role="group" aria-label="View" hidden><button id="m-map" type="button" aria-pressed="true">Map</button><button id="m-walk" type="button" aria-pressed="false">Walk</button><button id="m-set" type="button" aria-label="Settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></svg></button></div>
+<button id="tourbtn" type="button" hidden>Take a tour</button>
+<section id="tour" aria-label="Campus tour" hidden><p class="step" id="tstep"></p><h2 id="ttitle"></h2><p id="ttext"></p><p class="fine" id="tsrc"></p>
+  <div class="acts"><button type="button" id="tprev">Previous</button><button type="button" id="tpause" aria-pressed="false">Pause</button><button type="button" id="tnext" class="primary">Next</button><button type="button" id="twalk">Explore on foot</button><button type="button" id="texit" aria-label="Exit tour">Exit</button></div></section>
 <div id="scale" aria-hidden="true" title="Scale at the centre of the view"><i></i><span></span></div>
 <footer id="credit" hidden><span>Independent student project · Unofficial</span><span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · USGS · USDA · <button id="credits" class="link">Credits</button></span></footer>
 <div id="hint" role="status"></div>

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { sunDirection } from '../geo';
-import { glow } from './materials';
+import { glow, interior } from './materials';
 /** Real sun positions at the campus for 12 August 2018, the date of the plaza reference panorama (PDT = UTC-7).
  *  Sun elevation: dawn 9°, morning 36°, midday 68°, afternoon 55°, golden 14°, sunset 7.5°, blue hour −5°, night −21°. */
 export const TIMES = { dawn: '2018-08-12T14:15:00Z', morning: '2018-08-12T16:30:00Z', midday: '2018-08-12T20:15:00Z', afternoon: '2018-08-12T22:15:00Z', golden: '2018-08-13T01:45:00Z', sunset: '2018-08-13T02:20:00Z', dusk: '2018-08-13T03:25:00Z', night: '2018-08-13T05:00:00Z' } as const;
@@ -45,7 +45,7 @@ export class Sky {
     // after sunset the shadows come from the moon or the afterglow, not from a sun below the ground
     if (L.key) { const [el, az] = L.key; this.dir.set(Math.cos(el * R) * Math.sin(az * R), Math.sin(el * R), -Math.cos(el * R) * Math.cos(az * R)); } else this.dir.set(...sunDirection(new Date(TIMES[k]))).normalize();
     this.sun.color.set(L.sun); this.sun.intensity = L.i; this.sun.shadow.intensity = L.shadow ?? 1; this.hemi.intensity = L.amb * 1.35; this.hemi.color.set(L.mid).lerp(new THREE.Color(0xffffff), L.glow ? 0.2 : 0.45);
-    const u = this.mat.uniforms; u.top.value.set(L.top); u.mid.value.set(L.mid); u.hor.value.set(L.hor); u.sunC.value.set(L.sun); u.disc.value = L.disc ?? 1; u.stars.value = L.stars ?? 0; (this.scene.fog as THREE.Fog).color.set(L.fog); this.r.toneMappingExposure = L.exp; glow.value = L.glow ?? 0; this.far.set(L.far);
+    const u = this.mat.uniforms; u.top.value.set(L.top); u.mid.value.set(L.mid); u.hor.value.set(L.hor); u.sunC.value.set(L.sun); u.disc.value = L.disc ?? 1; u.stars.value = L.stars ?? 0; (this.scene.fog as THREE.Fog).color.set(L.fog); this.r.toneMappingExposure = L.exp; glow.value = L.glow ?? 0; interior.value = 0.24 * L.amb * (1 - (L.glow ?? 0) * 0.85); this.far.set(L.far);
     const p = new THREE.PMREMGenerator(this.r), sc = new THREE.Scene(), me = new THREE.Mesh(this.mesh.geometry, this.mat), gr = new THREE.Mesh(new THREE.CircleGeometry(40, 24), new THREE.MeshBasicMaterial({ color: 0x8f8779 })); gr.rotation.x = -Math.PI / 2; gr.position.y = -1.5; sc.add(me, gr);
     const e = p.fromScene(sc, 0.02, 0.1, 100); this.env?.dispose(); this.env = e; this.scene.environment = e.texture; this.scene.environmentIntensity = L.glow ? 0.5 * (1 - L.glow * 0.9) : 0.5; p.dispose(); this.last.x = 1e9;
   }

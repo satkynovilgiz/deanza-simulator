@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { fine, Frame, Mesher } from './mesher';
 import { hash, pointInPoly, rng, type Building, type P2 } from './data';
 import roofs from '../../data/overrides/roofs.json';
+import { capRadius, landmarkOverride, type LandmarkOverride } from './landmarks';
 
 /** roof colour measured from the NAIP aerial (tools/build_context.py) */
 const ROOF: Record<string, string> = roofs, roofColour = (id: string, fallback: number) => {
@@ -39,10 +40,17 @@ export class CampusBuilder {
     this.colliders.push({ t: 'tri', v, i: ix });
   }
   /** glazed or solid infill standing just proud of the wall plane y, between x0..x1 and z0..z1 */
-  glazing(f: Frame, x0: number, x1: number, y: number, z0: number, z1: number, o: { cols?: number; transom?: number; door?: boolean; frame?: number } = {}) {
+  glazing(f: Frame, x0: number, x1: number, y: number, z0: number, z1: number, o: { cols?: number; transom?: number; door?: boolean; frame?: number; trim?: number | null } = {}) {
     const t = 0.07, c = o.frame ?? FRAME, n = o.cols ?? Math.max(1, Math.round((x1 - x0) / 1.25));
     f.quad('glass', [x0, y - 0.03, z0], [x1, y - 0.03, z0], [x1, y - 0.03, z1], [x0, y - 0.03, z1]);
     fine(this.m, () => {
+    // A plaster surround and sill standing 18 cm proud of the wall, so the glass reads as set back in a reveal and casts a shadow line.
+    // The walls are single planes, so a real recess would need holes cut in them; this gives the same silhouette at eye level for a few triangles.
+    if (o.trim !== null) {
+      const w = 0.15, d = 0.18, tc = o.trim ?? 0xf3ede3, lo = o.door ? z0 - 0.02 : z0 - 0.08;
+      f.box('stucco', x0 - w, x0, y - d, y, lo, z1 + w, tc, { ao: 0.9 }); f.box('stucco', x1, x1 + w, y - d, y, lo, z1 + w, tc, { ao: 0.9 }); f.box('stucco', x0, x1, y - d, y, z1, z1 + w, tc, { bottom: true });
+      if (!o.door) f.box('stucco', x0 - w - 0.06, x1 + w + 0.06, y - d - 0.07, y, z0 - 0.09, z0, 0xe6dfd3, { bottom: true });
+    }
     for (let i = 0; i <= n; i++) { const x = x0 + ((x1 - x0) * i) / n; f.box('plain', x - t / 2, x + t / 2, y - 0.1, y, z0, z1, c); }
     f.box('plain', x0, x1, y - 0.1, y, z1 - t, z1 + 0.04, c, { bottom: true }); f.box('plain', x0, x1, y - 0.12, y, z0, z0 + (o.door ? 0.12 : t), c);
     if (o.transom) f.box('plain', x0, x1, y - 0.1, y, o.transom, o.transom + t, c, { bottom: true });
@@ -53,7 +61,7 @@ export class CampusBuilder {
     f.quad('plain', [x0, y - 0.02, z0], [x1, y - 0.02, z0], [x1, y - 0.02, z1], [x0, y - 0.02, z1], 0xaaa698);
     fine(this.m, () => { for (let x = x0 + 0.1; x < x1 - 0.05; x += 0.3) f.box('plain', x, x + 0.09, y - 0.08, y - 0.02, z0, z1, 0xbdb8aa, { top: false }); });
   }
-  core(b: Building, P: number, roofCol: number, wall: 'stucco' | 'plain' = 'stucco', wc = 0xffffff) {
+  core(b: Building, P: number, roofCol: number, wall: 'stucco' | 'plain' = 'stucco', wc = 0xffffff, lm: LandmarkOverride | null = null) {
     b.cores.forEach((poly, k) => {
       const holes = b.coreHoles[k] ?? [], roof = Math.min(b.top, P - 0.15), rings = [poly, ...holes.map((h) => h)];
       rings.forEach((r, ri) => {
@@ -68,7 +76,7 @@ export class CampusBuilder {
       });
       this.flat(poly, holes, roof, 'plain', roofCol);
     });
-    for (const u of b.units) { const f = new Frame(this.m, [u[0], u[1]], 1, 0); f.box('plain', -u[2] / 2, u[2] / 2, -u[3] / 2, u[3] / 2, b.top - 0.1, b.top + u[4], 0xb4b6b4); }
+    for (const u of b.units) { if (lm?.absorbUnits?.(u)) continue; const f = new Frame(this.m, [u[0], u[1]], 1, 0); f.box('plain', -u[2] / 2, u[2] / 2, -u[3] / 2, u[3] / 2, b.top - 0.1, b.top + u[4], 0xb4b6b4); }
   }
   /** covered walkway with mission-tile lean-to roof, columns, timber slats and end walls */
   arcade(b: Building, k: Building['modules'][0], r: () => number) {
@@ -109,7 +117,7 @@ export class CampusBuilder {
       const x0 = i * bay + 0.55, x1 = (i + 1) * bay - 0.55; if (x1 - x0 < 1) continue; const q = r();
       if (front) {
         if (i === 0 || i === 5) { this.ribbed(f, x0, x1, d, z + 0.02, z + 2.7); this.ribbed(f, x0, x1, d, z + 3.5, top); }
-        else { this.glazing(f, x0 - 0.1, x1 + 0.1, d, z, top, { cols: 3, transom: z + 2.45, door: i === 1 || i === 4 }); }
+        else { this.glazing(f, x0 - 0.1, x1 + 0.1, d, z, top, { cols: 3, transom: z + 2.45, door: i === 1 || i === 4, trim: null }); }
         continue;
       }
       const glassy = b.landmark === 'campus-center' || b.landmark === 'administration' || lib;
@@ -144,7 +152,7 @@ export class CampusBuilder {
       const x = x0 + i * bay, end = i === 0 || i === n, p: [number, number][] = [[y - 0.1, z - 0.4], [0.2, z - 0.4], [0.2, z + hi + 0.2], [y - 0.1, z + lo + 0.2]]; if (end) f.profile('stucco', p, x - 0.2, x + 0.2); else f.profile('stucco', [[y - 0.1, z - 0.4], [y + 0.35, z - 0.4], [y + 0.35, z + lo + 0.34], [y - 0.1, z + lo + 0.2]], x - 0.18, x + 0.18);
       if (end) for (const [cy, hw, h] of [[-3.2, 0.42, 1.7], [-1.6, 0.48, 2.5]]) this.archWindow(f, x + (i ? 0.2 : -0.2), cy, hw, z + 0.7, z + h, i ? 1 : -1);
       if (i < n) {
-        const a = x + 0.18, c = x + bay - 0.18; f.box('stucco', a, c, y, y + 0.2, z - 0.4, z + 0.85); this.glazing(f, a, c, y + 0.06, z + 0.85, z + lo - 0.35, { cols: 3 }); f.box('plain', a, c, y - 0.06, y + 0.15, z + lo - 0.35, z + lo + 0.05, WOOD, { bottom: true });
+        const a = x + 0.18, c = x + bay - 0.18; f.box('stucco', a, c, y, y + 0.2, z - 0.4, z + 0.85); this.glazing(f, a, c, y + 0.06, z + 0.85, z + lo - 0.35, { cols: 3, trim: null }); f.box('plain', a, c, y - 0.06, y + 0.15, z + lo - 0.35, z + lo + 0.05, WOOD, { bottom: true });
         f.quad('glass', [x, y, z + lo + 0.1], [x + bay, y, z + lo + 0.1], [x + bay, 0, z + hi], [x, 0, z + hi]); for (let j = 0; j <= 3; j++) { const q = x + (bay * j) / 3; f.quad('plain', [q - 0.04, y - 0.1, z + lo + 0.13], [q + 0.04, y - 0.1, z + lo + 0.13], [q + 0.04, 0, z + hi + 0.05], [q - 0.04, 0, z + hi + 0.05], j % 3 ? 0x4d4a48 : 0x3a2a24); }
         const t = 0.45; f.quad('plain', [x, y * (1 - t), z + lo + 0.12 + (hi - lo) * t], [x + bay, y * (1 - t), z + lo + 0.12 + (hi - lo) * t], [x + bay, 0, z + hi + 0.04], [x, 0, z + hi + 0.04], 0x55585c);
       }
@@ -176,11 +184,16 @@ export class CampusBuilder {
       const q = [W(x, y), W(x + len, y), W(x + len, y + wid), W(x, y + wid)]; if (!q.every((p) => pointInPoly(p[0], p[1], area))) continue; this.m.poly('panel', q.map((p, i): V3 => [p[0], z + (i > 1 ? 0.16 : 0), -p[1]]), 0xffffff);
     }
   }
-  /** spherical cap on a roof */
-  dome(e: number, n: number, R: number, h: number, z: number, col: number) {
-    const A = 32, B = 8, S = (R * R + h * h) / (2 * h), mx = Math.asin(Math.min(1, R / S)), pt = (i: number, j: number): V3 => { const q = (i / A) * Math.PI * 2, t = mx * (1 - j / B); return [e + Math.cos(q) * Math.sin(t) * S, z + Math.cos(t) * S - (S - h), -(n + Math.sin(q) * Math.sin(t) * S)]; };
-    for (let i = 0; i < A; i++) for (let j = 0; j < B; j++) this.m.poly('plain', j === B - 1 ? [pt(i, j), pt(i + 1, j), pt(i, B)] : [pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1)], i % 4 ? col : 0x2c93b4);
-    for (let i = 0; i < A; i++) { const a = pt(i, 0), b = pt(i + 1, 0); this.m.poly('stucco', [[a[0], z - 0.8, a[2]], [b[0], z - 0.8, b[2]], b, a], 0xf2efe8); }
+  /** Part of a sphere (radius S, apex height `apex`) showing above a roof at height z: smooth, as in the aerial photo, with a low curb where it meets the roof. */
+  dome(e: number, n: number, S: number, apex: number, z: number, col: number) {
+    // t is the angle from the apex; the ring where the sphere meets the roof is at cos t = (z − centre) / S
+    const A = 48, B = 10, cz = apex - S, base = Math.acos(Math.max(-1, Math.min(1, (z - cz) / S))), r0 = capRadius(S, apex, z);
+    const pt = (i: number, j: number): V3 => { const q = (i / A) * Math.PI * 2, t = base * (1 - j / B); return [e + Math.cos(q) * Math.sin(t) * S, cz + Math.cos(t) * S, -(n + Math.sin(q) * Math.sin(t) * S)]; };
+    // slightly lighter towards the crown where it faces the sky, as the photo shows
+    const c = new THREE.Color(col), tint = (j: number) => c.clone().lerp(new THREE.Color(0xffffff), 0.12 * (j / B)).getHex();
+    for (let i = 0; i < A; i++) for (let j = 0; j < B; j++) this.m.poly('plain', j === B - 1 ? [pt(i, j), pt(i + 1, j), pt(i, B)] : [pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1)], tint(j));
+    const k = 1 + 0.3 / Math.max(1, r0), out = (p: V3, y: number): V3 => [e + (p[0] - e) * k, y, -n + (p[2] + n) * k];
+    for (let i = 0; i < A; i++) { const a = pt(i, 0), b = pt(i + 1, 0); this.m.poly('concrete', [out(a, z - 0.2), out(b, z - 0.2), out(b, z + 0.3), out(a, z + 0.3)], 0xe9e4da); this.m.poly('concrete', [out(a, z + 0.3), out(b, z + 0.3), b, a], 0xd9d3c8); }
   }
   canopy(b: Building) {
     // dark roofs in the aerial are photovoltaic
@@ -209,7 +222,7 @@ export class CampusBuilder {
   add(b: Building) {
     const r = rng(hash(b.id)); if (b.style === 'canopy') return this.canopy(b); this.slab(b); if (b.style === 'garage') return this.garage(b); if (b.roof === 'hip') return this.hip(b);
     const P = b.parapet ?? b.top + 0.35, white = b.landmark || /PE|LCW|RSS/.test(b.ref + (b.aliases[0] ?? '').toUpperCase()), wc = b.style === 'modern' ? [0xe9e4da, 0xd8d2c6][hash(b.id) % 2] : b.style === 'trianon' ? 0xffffff : 0xffffff;
-    const mlc = b.ref === 'MLC'; this.core(b, P, b.name === 'Planetarium' ? 0xe4e3de : roofColour(b.id, white ? 0xd6d3cc : 0x8d8c86), 'stucco', mlc ? 0xe9eaea : b.ref === 'VPAC' ? 0xcf8f68 : wc); if (b.name === 'Planetarium') this.dome(1, -149, 8.7, 4.4, P - 0.1, 0x3fb2d6); if (mlc) this.mlcRoof(b); for (const k of b.modules) this.arcade(b, k, r);
+    const mlc = b.ref === 'MLC'; const lm = landmarkOverride(b); this.core(b, P, b.name === 'Planetarium' ? 0xe4e3de : roofColour(b.id, white ? 0xd6d3cc : 0x8d8c86), 'stucco', mlc ? 0xe9eaea : b.ref === 'VPAC' ? 0xcf8f68 : wc, lm); if (lm?.dome) this.dome(lm.dome.e, lm.dome.n, lm.dome.sphere, lm.dome.apex, P - 0.1, lm.dome.colour); if (mlc) this.mlcRoof(b); for (const k of b.modules) this.arcade(b, k, r);
     // walls with no arcade in front
     const near = (p: P2) => b.modules.some((k) => { const L = Math.hypot(k.b[0] - k.a[0], k.b[1] - k.a[1]), ux = (k.b[0] - k.a[0]) / L, uy = (k.b[1] - k.a[1]) / L, x = (p[0] - k.a[0]) * ux + (p[1] - k.a[1]) * uy, y = -(p[0] - k.a[0]) * uy + (p[1] - k.a[1]) * ux; return x > -0.5 && x < L + 0.5 && y > -0.5 && y < k.d + 0.6; });
     for (const raw of b.cores) { const poly = THREE.ShapeUtils.area(V2(raw)) > 0 ? raw : [...raw].reverse(); poly.forEach((p, i) => {
