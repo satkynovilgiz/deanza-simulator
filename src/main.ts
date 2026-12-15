@@ -226,6 +226,9 @@ async function boot() {
     // paced on a log scale, so the long drop from altitude is quick and the last metres are slow
     const D = Math.max(4, a.distanceTo(z) / 2.5), f = (k: number) => (Math.pow(D, 1 - k) - 1) / (D - 1); bez(a, way, z, 1 - f(e), cam.position); cam.quaternion.slerpQuaternions(aq, zq, e * e * (3 - 2 * e));
   };
+  // metres per pixel at the focus of the view, rounded to a readable length of at most 110 px
+  const scaleEl = $('#scale'), scaleI = scaleEl.querySelector('i')!, scaleTx = scaleEl.querySelector('span')!; let scaleKey = '';
+  const scaleBar = (d: number) => { const mpp = (2 * d * Math.tan((cam.fov * Math.PI) / 360)) / innerHeight, nice = [2000, 1000, 500, 200, 100, 50, 20, 10, 5].find((m) => m / mpp <= 110) ?? 5, w = Math.round(nice / mpp), t = nice >= 1000 ? `${nice / 1000} km` : `${nice} m`; if (`${w}${t}` !== scaleKey) { scaleKey = `${w}${t}`; scaleI.style.width = `${w}px`; scaleTx.textContent = t; } };
   const fovWalk = () => (innerWidth < innerHeight ? 70 : 58);
   const lens = (map: boolean, d: number, fov: number) => { cam.near = map ? Math.max(0.3, d * 0.02) : 0.12; cam.far = map ? 16000 : 1400; cam.fov = fov; cam.updateProjectionMatrix(); sky.range(map, d); if (ctx) ctx.far.visible = map; };
 
@@ -278,7 +281,7 @@ async function boot() {
     r.info.reset(); r.render(scene, cam);
     if (mode === 'map') {
       labels.move('you', [player.pos.x, player.pos.y + 2.1, player.pos.z]); const f = new Set(matches); if (ui.selected) f.add(ui.selected.id); if (hover) f.add(hover); if (!dbg) labels.update(cam, innerWidth, innerHeight, reach, f, matches.size > 0);
-      needle.style.transform = `rotate(${(-orbit.cur.az * 180) / Math.PI}deg)`; const flat = orbit.cur.tilt < 0.15; tiltB.textContent = flat ? '3D' : '2D'; tiltB.setAttribute('aria-label', flat ? 'Tilt the view' : 'Look straight down');
+      scaleBar(reach); needle.style.transform = `rotate(${(-orbit.cur.az * 180) / Math.PI}deg)`; const flat = orbit.cur.tilt < 0.15; tiltB.textContent = flat ? '3D' : '2D'; tiltB.setAttribute('aria-label', flat ? 'Tilt the view' : 'Look straight down');
     }
     snd.update(dt, mode === 'play' ? Math.hypot(pos.x - FOUNTAIN.e, pos.z + FOUNTAIN.n) : 999, bk); if (!onMap && hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on');
     uiT += dt; if (uiT > 0.15 && mode === 'play') { uiT = 0; const inside = nav.buildingAt(pos.x, -pos.z); let near = inside; if (!near) { let bd = 14; for (const x of named) { if (x.style === 'canopy') continue; for (const o of x.outline) { const d = Math.hypot(o[0] - pos.x, o[1] + pos.z); if (d < bd) { bd = d; near = x; } } } } const quad = Math.abs(pos.x - 7) < 18 && Math.abs(pos.z + 5) < 15; $('#where').textContent = quad ? 'Main Quad' : near ? near.name.replace(/^Building /, '') : ''; if (S.minimap) mini.drawMini(); dev.text(r, cam, pos, player.heading, forest.nearCount, near ? `${near.id} ${near.name}` : 'none');
