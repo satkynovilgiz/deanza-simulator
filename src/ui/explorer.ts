@@ -33,7 +33,7 @@ export class Explorer {
   focus() { this.q.focus(); this.q.select(); }
   private setKind(k: Kind | null) { this.kind = k; this.chips.forEach((c, x) => c.setAttribute('aria-pressed', String(x === k))); }
   private browse(k: Kind | null) { this.q.value = ''; this.choose(null); this.setKind(k); this.render(k ? ofKind(this.nav, k).map((p) => ({ p, note: '' })) : [], true); }
-  private run() { const t = this.q.value.trim(); this.render(t ? this.nav.search(t).map((r) => ({ p: r.place, note: r.note })) : []); if (t && !this.items.length) { this.list.append(el('li', 'none', 'No mapped place matches that. Try a building name or code.')); this.list.hidden = false; } }
+  private run() { const t = this.q.value.trim(); this.render(t ? this.nav.search(t).map((r) => ({ p: r.place, note: r.note })) : []); if (t && !this.items.length) { this.list.append(el('li', 'none', this.nav.unplaced(t) ?? 'No mapped place matches that. Try a building name or code.')); this.list.hidden = false; } }
   private render(items: { p: Place; note: string }[], frame = false) {
     this.items = items; this.i = -1; this.q.removeAttribute('aria-activedescendant'); this.list.replaceChildren(...items.map(({ p, note }, i) => {
       const li = el('li'), b = el('button', `k-${p.b ? kindOf(p.b) : 'other'}`), t = el('span', 't', p.name); li.id = `r${i}`; li.role = 'option'; li.setAttribute('aria-selected', 'false'); b.type = 'button'; b.tabIndex = -1; b.append(el('i'), t, el('small', '', note || (p.b ? KINDS[kindOf(p.b)] : p.sub))); b.onclick = () => this.choose(p, note); b.onpointerenter = () => this.host.hover(p.id); b.onpointerleave = () => this.host.hover(null); li.append(b); return li;

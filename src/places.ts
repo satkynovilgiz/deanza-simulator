@@ -16,6 +16,14 @@ const VILLAGE = new Set(['L2', 'L7']);
 /** buildings whose look was simplified from aerial photos rather than a close reference */
 const AERIAL = new Set(['Media & Learning Center', 'Planetarium', 'Visual & Performing Arts Center', 'Grounds & Custodial Warehouse']);
 export const SOURCE = 'De Anza College campus map, May 2025';
+/** services the campus map prints beside a building */
+export const servicesOf = (b: Pick<Building, 'name' | 'ref'>) => [...(MAP[b.name] ?? []), ...(VILLAGE.has(b.ref) ? ['Village Center'] : [])];
+/** things people search for that the campus map does not place: answered honestly instead of guessed */
+const UNPLACED: [RegExp, string][] = [
+  [/^(isp|international(students?)?(programs?|office)?)$/, 'International Student Programs'], [/^counsel+ing/, 'Counseling'], [/^(food|dining|cafeteria|cafe|coffee|eat)/, 'Food and coffee'],
+  [/^(accessible|disabled|ada|handicap)(parking)?/, 'Accessible parking'], [/^(bicycle|bike)(parking|racks?)?$/, 'Bicycle parking'],
+];
+export function unplaced(k: string): string | null { const u = UNPLACED.find(([r]) => r.test(k)); return u ? `${u[1]}: we have not verified where this is yet, so the map does not show it. Check deanza.edu for the current location.` : null; }
 
 export function kindOf(b: Pick<Building, 'name' | 'ref' | 'style'>): Kind {
   const n = b.name, r = b.ref;
@@ -30,7 +38,7 @@ export function kindOf(b: Pick<Building, 'name' | 'ref' | 'style'>): Kind {
 export interface Info { kind: Kind; services: string[]; heightM: number; areaM2: number; heightMeasured: boolean; exterior: string }
 export function infoFor(b: Building): Info {
   const o = b.outline; let a = 0; for (let i = 0, j = o.length - 1; i < o.length; j = i++) a += o[j][0] * o[i][1] - o[i][0] * o[j][1];
-  const services = [...(MAP[b.name] ?? [])]; if (VILLAGE.has(b.ref)) services.push('Village Center');
+  const services = servicesOf(b);
   return { kind: kindOf(b), services, heightM: b.top - b.floor, areaM2: Math.abs(a) / 2, heightMeasured: b.conf.height === 'measured', exterior: b.conf.appearance === 'source-supported' ? 'Modelled from a reference photo' : AERIAL.has(b.name) ? 'Simplified from aerial photos' : 'Generic façade. Roof colour from the aerial' };
 }
 export const ofKind = (nav: Navigator, k: Kind): Place[] => nav.places.filter((p) => p.b && kindOf(p.b) === k).sort((a, b) => rank(a.b!) - rank(b.b!) || a.name.localeCompare(b.name, 'en', { numeric: true }));

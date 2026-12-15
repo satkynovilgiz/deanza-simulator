@@ -1,4 +1,5 @@
 import { centroid, pointInPoly, type Building, type Manifest, type P2 } from './world/data';
+import { servicesOf, unplaced } from './places';
 export interface Place { id: string; name: string; sub: string; b: Building | null; at: P2; keys: string[] }
 export interface Route { pts: P2[]; length: number; steps: boolean; stepFreeKnown: boolean; gap: number }
 export const norm = (s: string) => s.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
@@ -14,10 +15,14 @@ export class Navigator {
   search(q: string): { place: Place; note: string }[] {
     const k = norm(q); if (!k) return []; const room = /^([a-z]+\d?)(\d{1,3}[a-z]?)$/.exec(k), out: { place: Place; note: string; s: number }[] = [];
     for (const p of this.places) { let s = 0; for (const x of p.keys) s = Math.max(s, x === k ? 100 : x.startsWith(k) ? 70 - x.length * 0.2 : k.length > 2 && x.includes(k) ? 45 - x.length * 0.1 : 0); if (s) out.push({ place: p, note: '', s }); }
+    // services printed on the college campus map: the building is confirmed, the office inside it is not mapped
+    if (k.length > 2) for (const p of this.places) { if (!p.b || out.some((o) => o.place === p)) continue; const sv = servicesOf(p.b).find((v) => { const n = norm(v); return n === k || n.startsWith(k) || (k.length > 3 && n.includes(k)); }); if (sv) out.push({ place: p, note: `${sv}: in this building, per the college campus map`, s: norm(sv) === k ? 90 : 62 }); }
     // a room code only tells us the building when the building code itself is mapped
-    if (room && !out.some((o) => o.s === 100)) for (let c = k.length - 1; c >= 1; c--) { const pre = k.slice(0, c); if (!/\d|[a-z]{2}/.test(pre)) break; const hit = this.places.filter((p) => p.keys.includes(pre)); if (hit.length && /^\d/.test(k.slice(c))) { for (const p of hit) out.push({ place: p, note: `Room ${q.trim().toUpperCase()}: building only, room position is not mapped`, s: 60 }); break; } }
+    if (room && !out.some((o) => o.s === 100)) for (let c = k.length - 1; c >= 1; c--) { const pre = k.slice(0, c); if (!/\d|[a-z]{2}/.test(pre)) break; const hit = this.places.filter((p) => p.keys.includes(pre)); if (hit.length && /^\d/.test(k.slice(c))) { for (const p of hit) out.push({ place: p, note: `Room ${q.trim().toUpperCase()} is not verified. Room codes start with the building code, so it is probably in ${p.name}; the room itself is not mapped`, s: 60 }); break; } }
     return out.sort((a, b) => b.s - a.s || a.place.name.localeCompare(b.place.name)).slice(0, 8);
   }
+  /** an honest answer for searches the map cannot place */
+  unplaced(q: string) { return unplaced(norm(q)); }
   /** nearest point on the connected path network */
   snap(p: P2) {
     let best = { d: 1e9, e: 0, t: 0, at: p as P2 }; this.m.nav.edges.forEach(([a, b], i) => { if (this.comp[a] !== this.main) return; const A = this.m.nav.nodes[a], B = this.m.nav.nodes[b], dx = B[0] - A[0], dy = B[1] - A[1], L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dy) / L)), q: P2 = [A[0] + dx * t, A[1] + dy * t], d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < best.d) best = { d, e: i, t, at: q }; }); return best;
