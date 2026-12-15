@@ -16,8 +16,9 @@ export class Sky {
       fragmentShader: `varying vec3 d; uniform vec3 top,mid,hor,sunC,sd; uniform sampler2D nz; uniform float t, hills;
       void main(){ vec3 v = normalize(d); float y = max(v.y, 0.); vec3 c = mix(hor, mid, smoothstep(0., .22, y)); c = mix(c, top, smoothstep(.12, .85, y));
         float s = max(dot(v, sd), 0.); c += sunC * (.16 * pow(s, 4.) + .25 * pow(s, 90.)) + sunC * 5. * smoothstep(.99985, .99995, s);
+        if (v.y > .03) { // clouds; skipped below the horizon, which the map mostly sees
         vec2 u = v.xz / (v.y + .16); float n = texture2D(nz, u * .035 + t).r * .5 + texture2D(nz, u * vec2(.09,.16) + t * 1.6).r * .32 + texture2D(nz, u * vec2(.3,.4)).r * .18;
-        float cl = smoothstep(.60, .76, n) * smoothstep(.03, .25, v.y) * .62; c = mix(c, mix(vec3(1.), sunC, .25) * (.92 + .25 * s), cl);
+        float cl = smoothstep(.60, .76, n) * smoothstep(.03, .25, v.y) * .62; c = mix(c, mix(vec3(1.), sunC, .25) * (.92 + .25 * s), cl); }
         // coast-range silhouette to the south-west, visible in the aerial reference
         float az = atan(v.x, -v.z); float w = smoothstep(1.2, .2, abs(abs(az) - 2.35)) * step(az, 0.); float hill = .018 + w * (.035 + .012 * sin(az * 9.) + .006 * sin(az * 23. + 1.)); c = mix(c, mix(hor, vec3(.30,.40,.47), .55), smoothstep(hill + .003, hill, v.y) * hills);
         gl_FragColor = vec4(c, 1.);

@@ -25,7 +25,8 @@ export function buildingMaterials(t: Tex): Record<Mat, THREE.MeshStandardMateria
     concrete: new THREE.MeshStandardMaterial({ map: rep(t.concrete, 1 / 3), roughness: 0.95, vertexColors: true }),
   };
 }
-export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: Manifest) {
+/** `far`: the same surfaces for views from the air, using each texture's average colour instead of its detail (much cheaper per pixel) */
+export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: Manifest, far = false) {
   const mat = new THREE.MeshLambertMaterial(), w = m.window;
   // soft mask of the campus boundary: outside it the ground is the public aerial image rather than the modelled surface
   const c = document.createElement('canvas'); c.width = 405; c.height = 450; const g = c.getContext('2d')!, k = 405 / (w.e - w.w); g.fillRect(0, 0, 405, 450); g.filter = 'blur(3px)'; g.fillStyle = '#fff'; g.beginPath(); m.campus.forEach((p) => g.lineTo((p[0] - w.w) * k, (w.n - p[1]) * k)); g.fill(); const mask = new THREE.CanvasTexture(c); mask.flipY = false;
@@ -35,9 +36,13 @@ export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: 
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform sampler2D s1,s2,tC,tP,tA,tG,tM,mask,around; uniform vec4 win; uniform float aOn;')
       .replace('#include <map_fragment>', `
       vec2 p = vW.xz, gx = dFdx(p), gy = dFdy(p); vec2 q = (p - win.xy) * win.zw; vec3 a = texture2D(s1, q).rgb, b = texture2D(s2, q).rgb;
-      #define TX(t, k) textureGrad(t, p * (k), gx * (k), gy * (k)).rgb
       float mac = texture2D(tC, p * .021).g * 1.15, rag = 0.;
+      #ifdef FAR_GROUND
+      #define TX(t, k) textureLod(t, vec2(.5), 12.).rgb
+      #else
+      #define TX(t, k) textureGrad(t, p * (k), gx * (k), gy * (k)).rgb
       if (a.r + a.g > .08) rag = (TX(tM, .9).g - .3) * .55;
+      #endif
       float bed = smoothstep(.40, .60, a.g + rag * .5), lawn = smoothstep(.42, .58, a.r + rag * .6), soft = max(bed, lawn);
       float off = aOn * (1. - texture2D(mask, q).r); vec3 col = vec3(.4);
       if (soft < .99) { // sample only the surfaces present at this pixel
@@ -54,5 +59,6 @@ export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: 
       if (lawn > .01) col = mix(col, mix(TX(tG, 1. / 2.1), TX(tG, 1. / 7.3), .35) * mix(vec3(1.12,1.02,.78), vec3(.92,1.04,.9), smoothstep(.55,.85,mac)) * vec3(.92,.96,1.02), lawn);
       col *= .70 + .42 * mac; if (off > .01) col = mix(col, texture2D(around, vec2(p.x + 1800., 1800. - p.y) / 3600.).rgb, off); diffuseColor.rgb *= col;`);
   };
+  if (far) { mat.defines = { FAR_GROUND: '' }; mat.customProgramCacheKey = () => 'far-ground'; }
   return mat;
 }
