@@ -19,7 +19,7 @@ import { landmarkOverride, MODEL_VERSION } from '../../src/world/landmarks';
 // GLTFExporter reads blobs through FileReader, which Node does not have
 (globalThis as unknown as { FileReader: unknown }).FileReader = class { result: ArrayBuffer | string | null = null; onloadend: (() => void) | null = null; readAsArrayBuffer(b: Blob) { void b.arrayBuffer().then((r) => { this.result = r; this.onloadend?.(); }); } readAsDataURL(b: Blob) { void b.arrayBuffer().then((r) => { this.result = `data:${b.type};base64,${Buffer.from(r).toString('base64')}`; this.onloadend?.(); }); } };
 
-const MATS: Mat[] = ['stucco', 'tile', 'plain', 'glass', 'slats', 'concrete', 'panel'];
+const MATS: Mat[] = ['stucco', 'tile', 'plain', 'glass', 'slats', 'concrete', 'panel', 'timber', 'metal'];
 const named = () => Object.fromEntries(MATS.map((k) => { const m = new THREE.MeshStandardMaterial({ name: k, vertexColors: true, roughness: 0.85 }); return [k, m]; })) as Record<Mat, THREE.Material>;
 const tris = (o: THREE.Object3D) => { let n = 0; o.traverse((c) => { const g = (c as THREE.Mesh).geometry; if (g) n += (g.index?.count ?? g.attributes.position.count) / 3; }); return Math.round(n); };
 

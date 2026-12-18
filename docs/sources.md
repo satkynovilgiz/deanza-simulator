@@ -23,7 +23,10 @@ Not inspected: the college's virtual tour page and any other campus simulator. `
 - **estimated**: plausible, but nobody has checked it
 
 ## What on the map is illustrative
-- Parked cars and stall lines, including the garage top decks. The lots and aisles are mapped, the stalls are not surveyed.
+- Parked cars and stall lines, including the garage top decks. The lots and aisles are mapped, the stalls are not surveyed. Vehicle types and colours are chosen from a fixed seed; cars never describe how full a real lot is.
+- Bike racks, parked bicycles and recycling bins (Phase 5): placed by rule near entrances and mapped waste baskets, flagged `estimated` in `src/world/furniture.ts`. OpenStreetMap maps none of them on campus.
+- Weather and the clock: weather presets are simulated, never live or forecast. The clock's sun position is computed for the campus coordinates and the chosen date; the look between presets is an artistic blend.
+- Room locations in Find My Class: the building is read from the room code by a pattern (S35 → S3, ATC120 → ATC), so it is only ever "building only". No source places individual rooms; `ROOMS` in `src/rooms.ts` is empty and no room coordinates are invented.
 - Trees outside the campus. They are scattered where the aerial image is green; they are not surveyed trees.
 - Façades of the Media & Learning Center, Planetarium and VPAC: simplified from aerial photos. The rise of the MLC's curved roof is an estimate.
 - Solar panels: roofs that look dark in the aerial are drawn as panels. Panel layout is not surveyed.
@@ -35,3 +38,10 @@ Not inspected: the college's virtual tour page and any other campus simulator. `
 - The ATC footprint needed the largest shift the matcher allows (2 m), so its position is less certain.
 - Building A9 and three unnamed buildings have no usable lidar. Their heights are estimates.
 - Flint Center is demolished. Only its parking structure is modelled.
+
+## Phase 5 sources
+- Library façade (GLB): `Dehartlearningcenter.jpg` in the project root, looked at only, not redistributed. Seven piers, six bays with the centre four glazed and doors, barrel-tile shed roof, slat band, parapet lettering, five risers with rails. Confidence: source-supported; the rear and sides are the procedural estimate.
+- Textures added in Phase 5: original and procedural (`tools/make_textures_pbr.py`). Poly Haven and ambientCG (CC0) were considered and not used.
+- Vehicle dimensions: typical ranges for US compact cars, sedans, SUVs, pickups, minivans and electric cars, not any one model. No brands, badges or plates.
+- Sun position: the existing `sunDirection()` astronomical approximation at the campus origin; Pacific time and daylight saving from the browser's time zone data.
+- Streets outside the campus: OpenStreetMap centrelines at the data's road-class widths (15, 13, 11, 9 m), draped on the lidar terrain. Widths are not surveyed; the gutter, double yellow centre line and lane dashes are illustrative, since lane counts and markings are not in the data. Highway 85 stays as the NAIP aerial photo.

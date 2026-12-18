@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { sunDirection } from '../src/geo';
-import { lookAt, pacific, TIMES, WEATHER, WX } from '../src/world/sky';
+import { lookAt, pacific, pacificHours, TIMES, WEATHER, WX } from '../src/world/sky';
 
 const elev = (d: Date) => (Math.asin(sunDirection(d)[1]) * 180) / Math.PI;
 describe('time of day', () => {
   it('converts Cupertino wall-clock time to UTC with daylight saving', () => {
     expect(pacific(new Date('2018-08-12T00:00:00Z'), 15.5).toISOString()).toBe('2018-08-12T22:30:00.000Z'); // PDT, UTC-7
     expect(pacific(new Date('2026-01-15T00:00:00Z'), 9).toISOString()).toBe('2026-01-15T17:00:00.000Z'); // PST, UTC-8
+  });
+  it('reads the current Cupertino time', () => {
+    expect(pacificHours(new Date('2026-07-01T21:45:00Z'))).toBe(14.75); expect(pacificHours(new Date('2026-12-18T08:30:00Z'))).toBe(0.5);
   });
   it('puts the sun where it really is over the campus', () => {
     const noon = elev(pacific(new Date(TIMES.midday), 13.1)); expect(noon).toBeGreaterThan(64); expect(noon).toBeLessThan(70); // ~67° at solar noon in mid-August at 37.3°N

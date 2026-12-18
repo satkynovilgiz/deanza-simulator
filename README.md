@@ -21,9 +21,14 @@ Production build: `npm run build`, then `npm run preview` (http://localhost:4173
 | / | search |
 | N | face north |
 | M | switch between map and walking |
+| H | photography mode: hide everything but the view and the attribution |
 | Arrows or WASD, Q/E, +/− | move, turn, zoom |
 
 Use **Share** on a place card, or add `?place=` to the address, for example `?place=campus-center`, to link to a place. Older `#Library` links still work. The sun button sets one of eight times of day, from early morning to night. Without WebGL a flat 2D map opens instead, with the same search and routes; `?2d` forces it.
+
+**Find My Class** (button above *Take a tour*): enter your classes (course, room, days, times). The map finds each room's building from its code, shows routes and estimated walking times between consecutive classes, and flags short passing periods. Rooms themselves are not placed: directions end at the building entrance. The schedule stays in your browser; *Save to file* and *Load from file* move it between browsers.
+
+Settings also has a **clock** that puts the sun where it really is over the campus (12 Aug 2018, today's date, or *Now in Cupertino*), and five **simulated weather** presets, including light rain and morning fog. **Save** on a place card keeps it at the top of the search list.
 
 ## Walking
 | | |
@@ -50,6 +55,9 @@ npm test                 # geography, routing, physics
 npm run test:map         # map, search, directions, phone, 2D fallback
 npm run test:browser     # walking, bike, touch
 npm run test:descent     # flights into walking mode stay out of trees and walls
+npm run test:phase4      # landmark camera, tour, reduced motion, phone
+npm run test:phase5      # Library model, materials, cars, weather, Find My Class, keyboard
+npm run models           # re-export public/models/library.glb
 # both browser tests need npm run build and npm run preview, and use installed Chrome
 ```
 

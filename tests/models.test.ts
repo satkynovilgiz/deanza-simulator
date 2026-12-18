@@ -33,7 +33,7 @@ describe('landmark model file (public/models/library.glb)', async () => {
 
 describe('procedural fallback for a landmark with a model', () => {
   it('keeps the landmark in its own meshes so the model replaces only that building', () => {
-    const k = new CampusBuilder(); for (const b of m.buildings) k.add(b); const g = k.m.build({ stucco: new THREE.MeshBasicMaterial(), tile: new THREE.MeshBasicMaterial(), plain: new THREE.MeshBasicMaterial(), glass: new THREE.MeshBasicMaterial(), slats: new THREE.MeshBasicMaterial(), concrete: new THREE.MeshBasicMaterial(), panel: new THREE.MeshBasicMaterial() });
+    const k = new CampusBuilder(); for (const b of m.buildings) k.add(b); const g = k.m.build({ stucco: new THREE.MeshBasicMaterial(), tile: new THREE.MeshBasicMaterial(), plain: new THREE.MeshBasicMaterial(), glass: new THREE.MeshBasicMaterial(), slats: new THREE.MeshBasicMaterial(), concrete: new THREE.MeshBasicMaterial(), panel: new THREE.MeshBasicMaterial(), timber: new THREE.MeshBasicMaterial(), metal: new THREE.MeshBasicMaterial() });
     const own = g.children.filter((c) => c.userData.group === lib.id), others = g.children.filter((c) => c.userData.group && c.userData.group !== lib.id);
     expect(own.length).toBeGreaterThan(2); expect(others).toHaveLength(0);
     expect(m.buildings.filter((b) => landmarkOverride(b)?.glb).map((b) => b.id)).toEqual([lib.id]);

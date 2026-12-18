@@ -54,6 +54,11 @@ export function lookAt(el: number, morning: boolean): Look {
   return L;
 }
 const nearestKey = (el: number, morning: boolean): TimeKey => (morning ? AM : PM).reduce((b, x) => (Math.abs(x[0] - el) < Math.abs(b[0] - el) ? x : b))[1];
+/** the current wall-clock time in Cupertino, in hours (14.5 = 2:30 PM) */
+export function pacificHours(now = new Date()): number {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', hour: 'numeric', minute: 'numeric' }).formatToParts(now).map((x) => [x.type, +x.value]));
+  return p.hour + p.minute / 60;
+}
 /** UTC instant for a wall-clock time in Cupertino (America/Los_Angeles, daylight saving included) on the given calendar date */
 export function pacific(date: Date, hours: number): Date {
   const y = date.getUTCFullYear(), mo = date.getUTCMonth(), d = date.getUTCDate(), guess = Date.UTC(y, mo, d, Math.floor(hours), Math.round((hours % 1) * 60));

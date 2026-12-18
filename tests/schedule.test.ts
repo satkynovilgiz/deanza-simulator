@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Navigator } from '../src/nav';
 import { buildingFromCode, locate, type RoomRecord } from '../src/rooms';
-import { clock12, fit, legs, minutes, Schedule, validate, walkMinutes } from '../src/schedule';
+import { clock12, fit, legs, minutes, nextClass, Schedule, validate, walkMinutes, whenText } from '../src/schedule';
 import { parseManifest } from '../src/world/data';
 
 class Mem { m = new Map<string, string>(); getItem(k: string) { return this.m.get(k) ?? null; } setItem(k: string, v: string) { this.m.set(k, v); } }
@@ -32,6 +32,31 @@ describe('schedule', () => {
     const s = new Schedule(new Mem()); s.put({ ...PHYS, days: [3] }); s.put(LAB); const [l] = legs(s.day(3)); expect(l.gap).toBe(75);
     expect(walkMinutes(390)).toBe(5); expect(walkMinutes(390, 1)).toBe(7); expect(walkMinutes(10)).toBe(1);
     expect(fit(10, 4)).toBe('ok'); expect(fit(10, 7)).toBe('tight'); expect(fit(10, 12)).toBe('late'); expect(fit(null, 4)).toBe('unknown'); expect(fit(-45, 4)).toBe('overlap');
+  });
+});
+
+describe('schedule files', () => {
+  it('exports and imports without duplicates or broken entries', () => {
+    const a = new Schedule(new Mem()); a.put(PHYS); a.put(LAB); const text = a.exportText(); expect(text).not.toMatch(/"id"/);
+    const b = new Schedule(new Mem()); expect(b.importText(text)).toEqual({ added: 2, skipped: 0 }); expect(b.items.map((x) => x.course)).toEqual(['PHYS 4B', 'PHYS 4B Lab']);
+    expect(b.importText(text)).toEqual({ added: 0, skipped: 2 });
+    expect(b.importText(JSON.stringify({ format: 'deanza-schedule', version: 1, classes: [{ course: '', days: [1], start: '9:00' }, { course: 'X', room: 'L74', days: [9, 2], start: '09:00' }] }))).toEqual({ added: 1, skipped: 1 });
+    expect(() => b.importText('nope')).toThrow(/not a schedule/); expect(() => b.importText('{"classes": []}')).toThrow(/not a schedule/);
+  });
+});
+
+describe('next class', () => {
+  const s = new Schedule(new Mem()); s.put(PHYS); s.put(LAB); // Monday 17:30, Wednesday 20:00
+  const at = (iso: string) => { const n = nextClass(s, new Date(iso)); return n ? `${n.entry.course} ${whenText(n)}` : 'none'; };
+  it('finds the next class and says when in plain words', () => {
+    expect(at('2026-12-14T16:45:00')).toBe('PHYS 4B in 45 min'); // Monday
+    expect(at('2026-12-14T17:35:00')).toBe('PHYS 4B now');
+    expect(at('2026-12-14T09:00:00')).toBe('PHYS 4B today at 5:30 PM');
+    expect(at('2026-12-14T19:00:00')).toBe('PHYS 4B Lab Wednesday at 8:00 PM');
+    expect(at('2026-12-16T21:00:00')).toBe('PHYS 4B Monday at 5:30 PM');
+    const one = new Schedule(new Mem()); one.put(PHYS); const n = nextClass(one, new Date('2026-12-14T18:00:00'))!; expect(whenText(n)).toBe('next Monday at 5:30 PM');
+    expect(at('2026-12-13T10:00:00')).toBe('PHYS 4B tomorrow at 5:30 PM'); // Sunday
+    expect(nextClass(new Schedule(new Mem()), new Date())).toBeNull();
   });
 });
 

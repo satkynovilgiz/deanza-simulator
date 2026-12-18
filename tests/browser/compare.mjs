@@ -47,6 +47,9 @@ const VIEWS = [
   { name: '36-morning-fog', x: 2, z: -4, dist: 260, az: 300, tilt: 62, weather: 'fog' },
   { name: '37-overcast', eye: [9, 1.7, -1], look: [-22, 5, -5], weather: 'overcast' },
   { name: '38-partly-cloudy', eye: [-14, 2.2, 16], look: [8, 6, -6], weather: 'partly' },
+  // Stevens Creek Blvd at Stelling Rd, from the south-west corner, about a second-storey height
+  { name: '44-intersection', eye: [368, 7, -262], look: [400, 0, -292] },
+  { name: '45-intersection-map', x: 398, z: -288, dist: 220, az: 200, tilt: 58 },
   { name: '39-clock-0715', x: 2, z: -4, dist: 260, az: 300, tilt: 62, clock: 7.25 },
 ].filter((v) => !only.length || only.some((o) => v.name.includes(o)));
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });

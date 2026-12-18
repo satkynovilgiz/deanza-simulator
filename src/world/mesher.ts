@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-export type Mat = 'stucco' | 'tile' | 'plain' | 'glass' | 'slats' | 'concrete' | 'panel';
+export type Mat = 'stucco' | 'tile' | 'plain' | 'glass' | 'slats' | 'concrete' | 'panel' | 'timber' | 'metal';
 type V3 = [number, number, number];
 class Buf { p: number[] = []; n: number[] = []; u: number[] = []; c: number[] = []; i: number[] = []; }
 /** runs `f` with fine detail routed to the far-culled meshes */
