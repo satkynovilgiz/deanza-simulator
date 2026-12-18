@@ -40,6 +40,19 @@ export class Schedule {
     const i = this.items.findIndex((x) => x.id === clean.id); if (i >= 0) this.items[i] = clean; else this.items.push(clean); this.save(); return clean;
   }
   remove(id: string) { const n = this.items.length; this.items = this.items.filter((x) => x.id !== id); if (this.items.length !== n) { this.save(); return true; } return false; }
+  /** a file the student can keep or move to another browser; nothing leaves the device unless they choose to share the file */
+  exportText() { return JSON.stringify({ format: 'deanza-schedule', version: 1, classes: this.items.map(({ id: _id, ...e }) => e) }, null, 2); }
+  /** adds the valid classes from an exported file and reports how many were added and skipped; existing classes are kept, exact duplicates are not added twice */
+  importText(text: string): { added: number; skipped: number } {
+    let data: unknown; try { data = JSON.parse(text); } catch { throw new Error('This file is not a schedule export.'); }
+    const list = (data as { format?: string; classes?: unknown })?.format === 'deanza-schedule' ? (data as { classes: unknown }).classes : null; if (!Array.isArray(list)) throw new Error('This file is not a schedule export.');
+    let added = 0, skipped = 0; const sig = (e: Omit<ClassEntry, 'id'>) => [e.course, e.room, e.days.join(), e.start, e.end ?? ''].join('|').toUpperCase(), have = new Set(this.items.map(sig));
+    for (const raw of list.slice(0, 100)) {
+      const e = raw as Partial<ClassEntry>, c = { course: String(e.course ?? ''), room: String(e.room ?? ''), building: typeof e.building === 'string' ? e.building : undefined, days: Array.isArray(e.days) ? e.days.filter((d) => Number.isInteger(d) && d >= 0 && d < 7) : [], start: String(e.start ?? ''), end: e.end ? String(e.end) : undefined, notes: e.notes ? String(e.notes) : undefined };
+      if (validate(c).length || have.has(sig({ ...c, room: c.room.trim() }))) { skipped++; continue; } this.put(c); have.add(sig(c)); added++;
+    }
+    return { added, skipped };
+  }
   /** classes on a weekday, earliest first */
   day(d: number) { return this.items.filter((x) => x.days.includes(d)).sort((a, b) => minutes(a.start) - minutes(b.start) || a.course.localeCompare(b.course)); }
   week() { return DAY_NAMES.map((name, d) => ({ d, name, items: this.day(d) })).filter((x) => x.items.length); }

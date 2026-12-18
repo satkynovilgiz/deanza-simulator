@@ -35,6 +35,16 @@ describe('schedule', () => {
   });
 });
 
+describe('schedule files', () => {
+  it('exports and imports without duplicates or broken entries', () => {
+    const a = new Schedule(new Mem()); a.put(PHYS); a.put(LAB); const text = a.exportText(); expect(text).not.toMatch(/"id"/);
+    const b = new Schedule(new Mem()); expect(b.importText(text)).toEqual({ added: 2, skipped: 0 }); expect(b.items.map((x) => x.course)).toEqual(['PHYS 4B', 'PHYS 4B Lab']);
+    expect(b.importText(text)).toEqual({ added: 0, skipped: 2 });
+    expect(b.importText(JSON.stringify({ format: 'deanza-schedule', version: 1, classes: [{ course: '', days: [1], start: '9:00' }, { course: 'X', room: 'L74', days: [9, 2], start: '09:00' }] }))).toEqual({ added: 1, skipped: 1 });
+    expect(() => b.importText('nope')).toThrow(/not a schedule/); expect(() => b.importText('{"classes": []}')).toThrow(/not a schedule/);
+  });
+});
+
 describe('next class', () => {
   const s = new Schedule(new Mem()); s.put(PHYS); s.put(LAB); // Monday 17:30, Wednesday 20:00
   const at = (iso: string) => { const n = nextClass(s, new Date(iso)); return n ? `${n.entry.course} ${whenText(n)}` : 'none'; };
