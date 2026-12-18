@@ -28,6 +28,7 @@ import { crownOf, ViewCache, type Crown, type Solid } from './map3d/viewpoint';
 import { Sky, TIME_NAMES, type TimeKey } from './world/sky';
 import { Terrain } from './world/terrain';
 import { Forest, Undergrowth } from './world/trees';
+import { LandmarkModels } from './world/models';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const BASE = import.meta.env.BASE_URL, touch = matchMedia('(pointer: coarse)').matches, params = new URLSearchParams(location.search);
@@ -71,7 +72,7 @@ async function boot() {
   const ctx = await loadSurroundings(BASE, m, ter, aniso).catch((e: unknown) => { console.warn(e); return null; }); tick(); await yieldUI();
   const st = [s1.c, s2.c].map((c) => { const t = new THREE.CanvasTexture(c); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; return t; });
   const ground = groundMaterial(tex, st[0], st[1], m), groundNear = ter.build(ground), groundFar = ter.buildFar(groundMaterial(tex, st[0], st[1], m, true)); scene.add(groundNear, groundFar); tick(); await yieldUI();
-  const b = new CampusBuilder(); for (const x of m.buildings) b.add(x); const props = buildProps(m, ter, b.m, b.colliders); grandstand(ter, b.m, b.colliders); const lots = parking(m, ter, b.colliders); const fields = sports(ter, S.quality === 'low' ? 0.6 : 1), bmesh = b.m.build(buildingMaterials(tex)), details = bmesh.children.filter((c) => c.userData.detail) as THREE.Mesh[]; scene.add(lots, fields, bmesh, props.group, signBatch(b.signs));
+  const b = new CampusBuilder(); for (const x of m.buildings) b.add(x); const props = buildProps(m, ter, b.m, b.colliders); grandstand(ter, b.m, b.colliders); const lots = parking(m, ter, b.colliders); const fields = sports(ter, S.quality === 'low' ? 0.6 : 1), bmats = buildingMaterials(tex), bmesh = b.m.build(bmats), details = bmesh.children.filter((c) => c.userData.detail && !c.userData.group) as THREE.Mesh[]; scene.add(lots, fields, bmesh, props.group, signBatch(b.signs));
   for (const [e, n, h, rad, k] of m.trees) if (k < 2) b.colliders.push({ t: 'box', x: e, y: ter.at(e, -n) + 1.5, z: -n, hx: k ? 0.12 + rad * 0.03 : 0.42, hy: 2, hz: k ? 0.12 + rad * 0.03 : 0.42, yaw: h }); tick(); await yieldUI();
   const inCampus = (x: number, z: number) => pointInPoly(x, -z, m.campus), sky = new Sky(scene, r, tex.concrete, q.shadow); sky.set(S.time);
   const forest = new Forest(m, ter, tex, r, q.dens); forest.farMat.uniforms.sd.value = sky.dir; scene.add(forest.group); if (ctx) { scene.add(ctx.group); forest.addSurroundings(ctx.trees); }
@@ -81,6 +82,8 @@ async function boot() {
   const blobC = document.createElement('canvas'); blobC.width = blobC.height = 64; const bg = blobC.getContext('2d')!, gr = bg.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(0.5, 'rgba(0,0,0,.26)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); bg.fillStyle = gr; bg.fillRect(0, 0, 64, 64);
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(blobC), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); scene.add(blob);
   const snd = new Sound(S), dev = new DevView(m, b, ter, scene);
+  // original landmark models, loaded when the camera comes near; the procedural building stays until then and if loading fails
+  const models = new LandmarkModels(scene, m.buildings, bmesh, bmats, BASE, () => { dirty = true; wake(0.2); });
 
   // ---- state
   let mode: Mode = 'map', trans = 0, transT = 1, first = false, route: Route | null = null, dest: Place | null = null, off = 0, time = 0, hintT = 0, noSteps = false, gesture = 0, uiT = 0, dirty = true, awake = 1, hover: string | null = null, matches = new Set<string>(), routeW = 1.5, redrawQ = false, revealT = 0;
@@ -317,7 +320,7 @@ async function boot() {
     if (pin.visible) { const k = mode === 'map' ? Math.max(1, reach * 0.02) : 1; pin.scale.setScalar(k); pin.rotation.y = onMap ? 0 : time * 1.2; pin.position.y = surfaceY(pin.position.x, -pin.position.z) + (k > 1 ? k * 0.5 : 2.6) + (S.reducedMotion || onMap ? 0 : Math.sin(time * 2) * 0.12); }
     // fine building detail only near the camera: past a few hundred metres it is smaller than a pixel
     for (const d of details) { const s = d.geometry.boundingSphere!; d.visible = cam.position.distanceTo(s.center) - s.radius < 330; }
-    ctx?.update(cam.position);
+    ctx?.update(cam.position); models.update(cam.position, dt);
     r.info.reset(); r.render(scene, cam);
     if (mode === 'map') {
       labels.move('you', [player.pos.x, player.pos.y + 2.1, player.pos.z]); const f = new Set(matches); if (ui.selected) f.add(ui.selected.id); if (hover) f.add(hover); if (!dbg) labels.update(cam, innerWidth, innerHeight, reach, f, matches.size > 0);
@@ -334,7 +337,7 @@ async function boot() {
   if (asked) { linked = nav.bySlug(asked); if (!linked) setTimeout(() => hint(`That link names a place we don't have (“${asked.slice(0, 40)}”). Showing the whole campus.`, 6), 900); }
   else try { if (location.hash.length > 1) linked = nav.search(decodeURIComponent(location.hash.slice(1)))[0]?.place ?? null; } catch { /* malformed link */ }
   setTimeout(() => { $('#load').classList.add('gone'); setTimeout(() => ($('#load').hidden = true), 750); if (linked) ui.choose(linked); else if (!ui.selected) orbit.flyTo(overview()); }, 60);
-  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, hl: { hover: hoverFx, pick: pickFx, match: matchFx }, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get jetOn() { return jetOn; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, tour, startTour, viewOf: (n: string) => { const p = nav.search(n)[0]?.place; return p?.b ? viewOf(p) : null; }, viewCache, crowns, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
+  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, hl: { hover: hoverFx, pick: pickFx, match: matchFx }, models, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get jetOn() { return jetOn; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, tour, startTour, viewOf: (n: string) => { const p = nav.search(n)[0]?.place; return p?.b ? viewOf(p) : null; }, viewCache, crowns, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
 }
 
 async function flat(notice: string) { const m = parseManifest(await (await fetchOk('world/campus.json')).json()), f = startFlat(m, { e: SPAWN.x, n: -SPAWN.z }, notice); if (params.has('test')) Object.assign(window, { __flat: f }); }
