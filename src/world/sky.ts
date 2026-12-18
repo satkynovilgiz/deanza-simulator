@@ -1,6 +1,18 @@
 import * as THREE from 'three';
 import { sunDirection } from '../geo';
 import { glow, interior } from './materials';
+
+/** Atmospheric perspective: on top of the linear fog that hides the far edge of the world, a faint exponential haze scaled to the fog range,
+ *  so mid-distance buildings and trees lose a little contrast instead of staying crisp up to the fog line. The fog ramp is eased, so its start is not a visible line. */
+THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+  #ifdef FOG_EXP2
+    float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+  #else
+    float fogT = smoothstep( fogNear, fogFar, vFogDepth ), haze = 1.0 - exp( - vFogDepth / max( fogFar * 1.4, 1.0 ) );
+    float fogFactor = max( fogT, haze * 0.3 );
+  #endif
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+#endif`;
 /** Real sun positions at the campus for 12 August 2018, the date of the plaza reference panorama (PDT = UTC-7).
  *  Sun elevation: dawn 9°, morning 36°, midday 68°, afternoon 55°, golden 14°, sunset 7.5°, blue hour −5°, night −21°. */
 export const TIMES = { dawn: '2018-08-12T14:15:00Z', morning: '2018-08-12T16:30:00Z', midday: '2018-08-12T20:15:00Z', afternoon: '2018-08-12T22:15:00Z', golden: '2018-08-13T01:45:00Z', sunset: '2018-08-13T02:20:00Z', dusk: '2018-08-13T03:25:00Z', night: '2018-08-13T05:00:00Z' } as const;
