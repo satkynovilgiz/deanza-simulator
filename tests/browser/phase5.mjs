@@ -68,7 +68,11 @@ try {
   await s999.getByRole('button', { name: /Delete/ }).click(); await s999.getByRole('button', { name: /Confirm delete/ }).click(); ok('a class can be deleted after confirming', (await p.evaluate(() => __sim.classes.sched.items.length)) === 2);
   await go(p); ok('the schedule persists in this browser', (await p.evaluate(() => __sim.classes.sched.items.map((x) => x.room).sort().join())) === 'ATC120,S36');
   ok('the schedule is never sent anywhere', await p.evaluate(() => performance.getEntriesByType('resource').every((r) => !/schedule|S36|PHYS/i.test(r.name))));
-  await p.click('#classbtn'); await p.keyboard.press('Escape'); ok('Escape closes Find My Class and returns focus', (await p.isHidden('#classes')) && (await p.evaluate(() => document.activeElement?.id)) === 'classbtn');
+  await p.click('#classbtn'); ok('the next class is named at the top', /^Next: PHYS 4B( Lab)? /.test((await p.textContent('#classes .next')) ?? ''), (await p.textContent('#classes .next')) ?? 'none');
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#classes .foot button:has-text("Save to file")')]); const file = `${OUT}/p5-schedule.json`; await dl.saveAs(file);
+  await p.evaluate(() => { localStorage.removeItem('deanza.schedule.v1'); __sim.classes.sched.items = []; __sim.classes.render(); });
+  await p.setInputFiles('#classes .foot input[type=file]', file); await p.waitForFunction(() => __sim.classes.sched.items.length === 2, null, { timeout: 5000 }).then(() => ok('a schedule saved to a file loads back', true), () => ok('a schedule saved to a file loads back', false));
+  await p.focus('#classes-h'); await p.keyboard.press('Escape'); ok('Escape closes Find My Class and returns focus', (await p.isHidden('#classes')) && (await p.evaluate(() => document.activeElement?.id)) === 'classbtn');
 
   // ---- keyboard: search to card without a mouse; H toggles photography mode
   await p.focus('#q'); await p.keyboard.type('Planetarium'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter'); await p.waitForTimeout(600); ok('keyboard: search, arrow and Enter open a place card', ((await p.textContent('#place h2')) ?? '').includes('Planetarium'));
