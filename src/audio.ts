@@ -1,12 +1,22 @@
 import type { Settings } from './sim/input';
 /** Fully synthesised sound: no samples. Created only after a user gesture. */
 export class Sound {
-  private c: AudioContext | null = null; private out!: GainNode; private noise!: AudioBuffer; private wind!: GainNode; private water!: GainNode; private waterPan!: StereoPannerNode; private waterTone!: BiquadFilterNode; private rainG: GainNode | null = null; private tick = 0;
+  private c: AudioContext | null = null; private out!: GainNode; private noise!: AudioBuffer; private wind!: GainNode; private water!: GainNode; private waterPan!: StereoPannerNode; private waterTone!: BiquadFilterNode; private rainG: GainNode | null = null; private traffic: GainNode | null = null; private birdT = 3; private tick = 0;
   constructor(private s: Settings) { document.addEventListener('visibilitychange', () => { if (this.c) void (document.hidden ? this.c.suspend() : this.c.resume()); }); }
   start() {
     if (this.c) { void this.c.resume(); return; } const c = (this.c = new AudioContext()), n = c.sampleRate * 7, f = c.sampleRate >> 1; this.noise = c.createBuffer(1, n, c.sampleRate); const d = this.noise.getChannelData(0), t = new Float32Array(n + f); for (let i = 0; i < t.length; i++) t[i] = Math.random() * 2 - 1; for (let i = 0; i < n; i++) d[i] = i < f ? t[i] * Math.sqrt(i / f) + t[n + i] * Math.sqrt(1 - i / f) : t[i]; // crossfaded loop
     this.out = c.createGain(); this.out.connect(c.destination); this.apply(); const loop = (type: BiquadFilterType, fr: number, q: number, g: number) => { const s = c.createBufferSource(), b = c.createBiquadFilter(), v = c.createGain(); s.buffer = this.noise; s.loop = true; b.type = type; b.frequency.value = fr; b.Q.value = q; v.gain.value = g; s.connect(b).connect(v).connect(this.out); s.start(); return { v, b }; };
-    const w = loop('lowpass', 420, 0.3, 0.035), l = c.createOscillator(), lg = c.createGain(); l.frequency.value = 0.07; lg.gain.value = 0.014; l.connect(lg).connect(w.v.gain); l.start(); this.wind = w.v; const leaves = loop('bandpass', 3600, 0.5, 0.006), l2 = c.createOscillator(), g2 = c.createGain(); l2.frequency.value = 0.11; g2.gain.value = 0.004; l2.connect(g2).connect(leaves.v.gain); l2.start(); const wl = loop('bandpass', 1500, 0.35, 0); this.water = wl.v; this.waterTone = wl.b; this.rainG = loop('highpass', 2200, 0.4, 0).v; this.waterPan = c.createStereoPanner(); wl.v.disconnect(); wl.v.connect(this.waterPan).connect(this.out); // fountain: placed left/right by the listener's heading
+    const w = loop('lowpass', 420, 0.3, 0.035), l = c.createOscillator(), lg = c.createGain(); l.frequency.value = 0.07; lg.gain.value = 0.014; l.connect(lg).connect(w.v.gain); l.start(); this.wind = w.v; const leaves = loop('bandpass', 3600, 0.5, 0.006), l2 = c.createOscillator(), g2 = c.createGain(); l2.frequency.value = 0.11; g2.gain.value = 0.004; l2.connect(g2).connect(leaves.v.gain); l2.start(); const wl = loop('bandpass', 1500, 0.35, 0); this.water = wl.v; this.waterTone = wl.b; this.rainG = loop('highpass', 2200, 0.4, 0).v; this.traffic = loop('lowpass', 190, 0.5, 0).v; this.waterPan = c.createStereoPanner(); wl.v.disconnect(); wl.v.connect(this.waterPan).connect(this.out); // fountain: placed left/right by the listener's heading
+  }
+  /** Ambient bed, all synthesised and quiet: a low rumble that grows near the mapped arterial roads and the freeway, and now and then a short
+   *  bird phrase from a random side while it is light and dry. `road` is metres to the nearest major road. */
+  ambient(dt: number, road: number, birds: boolean) {
+    const c = this.c; if (!c || c.state !== 'running' || !this.traffic) return;
+    this.traffic.gain.setTargetAtTime(0.05 / (1 + (road / 90) ** 1.5), c.currentTime, 0.6);
+    if (!birds || (this.birdT -= dt) > 0) return; this.birdT = 4 + Math.random() * 9;
+    const pan = c.createStereoPanner(), g = c.createGain(), t0 = c.currentTime, n = 2 + Math.floor(Math.random() * 3), base = 2600 + Math.random() * 1800; pan.pan.value = Math.random() * 1.6 - 0.8; g.gain.value = 0; g.connect(pan).connect(this.out);
+    for (let i = 0; i < n; i++) { const o = c.createOscillator(), t = t0 + i * (0.13 + Math.random() * 0.05), f = base * (1 + (Math.random() - 0.5) * 0.2); o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * (1.25 + Math.random() * 0.3), t + 0.07); o.connect(g); o.start(t); o.stop(t + 0.09);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.012, t + 0.012); g.gain.linearRampToValueAtTime(0, t + 0.085); }
   }
   /** soft broadband hiss for simulated rain, 0-1; silent until audio has been started by a gesture */
   rain(k: number) { if (this.c && this.rainG) this.rainG.gain.setTargetAtTime(0.05 * k, this.c.currentTime, 0.8); }
