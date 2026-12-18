@@ -6,8 +6,8 @@ import { parking } from '../src/world/site';
 import { Terrain } from '../src/world/terrain';
 import { VEHICLE_SPECS, VEHICLE_TYPES, vehicleGeometry } from '../src/world/vehicles';
 
-let m: Manifest, ter: Terrain, doors: P2[];
-beforeAll(() => { m = parseManifest(JSON.parse(readFileSync('public/world/campus.json', 'utf8'))); const b = readFileSync('public/world/height.bin'); ter = new Terrain(m, b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); const k = new CampusBuilder(); for (const x of m.buildings) k.add(x); doors = k.doors.map((d) => d.pos); });
+let m: Manifest, ter: Terrain, doors: P2[], lot: ReturnType<typeof parking>;
+beforeAll(() => { m = parseManifest(JSON.parse(readFileSync('public/world/campus.json', 'utf8'))); const b = readFileSync('public/world/height.bin'); ter = new Terrain(m, b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); const k = new CampusBuilder(); for (const x of m.buildings) k.add(x); doors = k.doors.map((d) => d.pos); lot = parking(m, ter, [], doors); }, 60000);
 const segDist = (p: P2, a: P2, b: P2) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]); };
 
 describe('vehicle library', () => {
@@ -26,9 +26,9 @@ describe('vehicle library', () => {
 });
 
 describe('parked cars', () => {
-  it('are placed the same way every time', () => { const a = parking(m, ter, [], doors).cars, b = parking(m, ter, [], doors).cars; expect(b).toEqual(a); expect(a.length).toBeGreaterThan(200); });
+  it('are placed the same way every time', () => { expect(parking(m, ter, [], doors).cars).toEqual(lot.cars); expect(lot.cars.length).toBeGreaterThan(200); }, 30000);
   it('stand inside mapped lots, clear of footpaths, entrances and each other', () => {
-    const { cars } = parking(m, ter, [], doors), N = m.nav.nodes, foot = m.nav.edges.filter((e) => !e[3]).map((e) => [N[e[0]], N[e[1]]] as [P2, P2]).filter(([a, b]) => m.parking.some((l) => pointInPoly(a[0], a[1], l) || pointInPoly(b[0], b[1], l) || pointInPoly((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, l)));
+    const { cars } = lot, N = m.nav.nodes, foot = m.nav.edges.filter((e) => !e[3]).map((e) => [N[e[0]], N[e[1]]] as [P2, P2]).filter(([a, b]) => m.parking.some((l) => pointInPoly(a[0], a[1], l) || pointInPoly(b[0], b[1], l) || pointInPoly((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, l)));
     for (const c of cars) {
       const p: P2 = [c.x, -c.z]; expect(m.parking.some((l) => pointInPoly(p[0], p[1], l))).toBe(true);
       expect(Math.min(...doors.map((d) => Math.hypot(d[0] - p[0], d[1] - p[1])))).toBeGreaterThanOrEqual(6);
@@ -37,7 +37,7 @@ describe('parked cars', () => {
     let close = 0; for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) if (Math.hypot(cars[i].x - cars[j].x, cars[i].z - cars[j].z) <= 2.4) close++; expect(close).toBe(0);
   }, 30000);
   it('leave a realistic share of stalls empty and mix every type', () => {
-    const r = parking(m, ter, [], doors), share = r.cars.length / r.group.userData.stalls; expect(share).toBeGreaterThan(0.4); expect(share).toBeLessThan(0.7);
+    const r = lot, share = r.cars.length / r.group.userData.stalls; expect(share).toBeGreaterThan(0.4); expect(share).toBeLessThan(0.7);
     expect(new Set(r.cars.map((c) => c.type)).size).toBe(6);
   });
 });
