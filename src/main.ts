@@ -83,8 +83,10 @@ async function boot() {
   const snd = new Sound(S), dev = new DevView(m, b, ter, scene);
 
   // ---- state
-  let mode: Mode = 'map', trans = 0, transT = 1, first = false, route: Route | null = null, dest: Place | null = null, off = 0, time = 0, hintT = 0, noSteps = false, gesture = 0, uiT = 0, dirty = true, awake = 1, hover: string | null = null, matches = new Set<string>(), routeW = 1.5;
+  let mode: Mode = 'map', trans = 0, transT = 1, first = false, route: Route | null = null, dest: Place | null = null, off = 0, time = 0, hintT = 0, noSteps = false, gesture = 0, uiT = 0, dirty = true, awake = 1, hover: string | null = null, matches = new Set<string>(), routeW = 1.5, redrawQ = false, revealT = 0;
   const pos = new THREE.Vector3(), head = new THREE.Vector3(), wake = (s = 0.5) => { awake = Math.max(awake, s); };
+  /** one more frame for a change that does not move the camera (highlight, hover, labels): drawn at the current resolution, so an idle map does not reallocate its canvas twice */
+  const redraw = () => { redrawQ = true; };
   const hint = (t: string, s = 3.5) => { const h = $('#hint'); h.textContent = t; h.classList.add('on'); hintT = s; wake(s + 0.2); }, modal = () => !!document.querySelector('dialog[open]');
   const byId = new Map(m.buildings.map((x) => [x.id, x])), placeOf = (id: string | null) => (id ? (nav.places.find((p) => p.id === id) ?? null) : null), named = m.buildings.filter((x) => x.name);
 
@@ -120,7 +122,7 @@ async function boot() {
   const items: LabelItem[] = named.map((x) => { const c = centroid(x.outline), k = rank(x); return { id: x.id, text: shortName(x), at: [c[0], Math.max(x.top, x.ridge ?? 0) + 2.5, -c[1]], rank: k, kind: kindOf(x), maxDist: k === 0 ? 3000 : k === 1 ? 1700 : 560 }; });
   for (const a of areas(m)) items.push({ id: `area/${a.name}`, text: a.name, at: [a.at[0], ter.at(a.at[0], -a.at[1]) + 2, -a.at[1]], rank: 1, kind: 'area', maxDist: 900 });
   items.push({ id: 'you', text: 'You', at: [0, 0, 0], rank: 0, kind: 'you', maxDist: 900 }); const labels = new Labels($('#labels'), items);
-  const setHover = (id: string | null) => { if (id !== null && !byId.has(id)) id = null; if (id === hover) return; hover = id; canvas.classList.toggle('over', !!id); hoverFx.set(id && id !== ui.selected?.id ? [byId.get(id)!] : []); wake(0.3); };
+  const setHover = (id: string | null) => { if (id !== null && !byId.has(id)) id = null; if (id === hover) return; hover = id; canvas.classList.toggle('over', !!id); hoverFx.set(id && id !== ui.selected?.id ? [byId.get(id)!] : []); redraw(); };
   /** brings the selected building into view; a click only moves the camera when the building is small on screen */
   const frameSelection = (always: boolean) => {
     const p = ui.selected; if (!p?.b) return; const v = viewOf(p); if (!always && orbit.cur.dist < v.pose.dist * 1.7) return;
@@ -139,10 +141,14 @@ async function boot() {
     return { ...v, x: v.x + Math.cos(v.az) * right + Math.sin(v.az) * up, z: v.z + Math.sin(v.az) * right - Math.cos(v.az) * up };
   };
   const frameBox = (pts: P2[], least: number, k: number, tilt: number) => { const xs = pts.map((v) => v[0]), ys = pts.map((v) => v[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); orbit.flyTo(clearOfPanel({ x: (x0 + x1) / 2, z: -(y0 + y1) / 2, dist: Math.max(least, Math.hypot(x1 - x0, y1 - y0) * k), az: orbit.cur.az, tilt })); };
+  /** true when some part of the building's roof is inside the part of the window the panel leaves free */
+  const onScreen = (x: { outline: P2[]; top: number }) => { const lx = innerWidth > 720 ? 380 / innerWidth * 2 - 1 : -1, v = new THREE.Vector3(); return x.outline.some((o) => { v.set(o[0], x.top, -o[1]).project(cam); return v.z < 1 && v.x > lx && v.x < 0.98 && Math.abs(v.y) < 0.95; }); };
+  /** typing never moves the map; once it pauses, matches that are all out of view are brought into view */
+  const reveal = (ids: string[]) => { if (mode !== 'map' || tour.on || ids.join() !== [...matches].join()) return; const bs = ids.map((i) => byId.get(i)!); if (!bs.some(onScreen)) frameBox(bs.flatMap((x) => x.outline), 200, 1.7, Math.min(0.75, orbit.cur.tilt || 0.75)); };
   const shareUrl = (p: Place | null) => { const u = new URL(location.href); u.hash = ''; if (p) u.searchParams.set('place', nav.slugOf(p)); else u.searchParams.delete('place'); return u.pathname + u.search; };
   const ui: Explorer = new Explorer(nav, {
     select: (p, fly) => { pickFx.set(p?.b ? [p.b] : []); hoverFx.set([]); history.replaceState(null, '', shareUrl(p)); if (p && fly) frameSelection(true); wake(); },
-    matches: (ids, frame) => { matches = new Set(ids); if (matchFx.set(ids.map((i) => byId.get(i)!))) wake(); if (frame && ids.length) frameBox(ids.flatMap((i) => byId.get(i)!.outline), 260, 1.7, 0.75); }, hover: (id) => setHover(id), clearRoute: clear, walk: (p) => walk(p), from: 'your walking position',
+    matches: (ids, frame) => { matches = new Set(ids); if (matchFx.set(ids.map((i) => byId.get(i)!))) redraw(); clearTimeout(revealT); if (frame && ids.length) frameBox(ids.flatMap((i) => byId.get(i)!.outline), 260, 1.7, 0.75); else if (ids.length) revealT = window.setTimeout(() => reveal(ids), 450); }, hover: (id) => setHover(id), clearRoute: clear, walk: (p) => walk(p), from: 'your walking position',
     directions: (p, ns) => {
       const e = go(p, ns); if (e) return e; const x = route!; frameBox(x.pts, 190, 1.9, 0.7); return { metres: x.length, steps: x.steps, stepFreeKnown: x.stepFreeKnown };
     },
@@ -269,7 +275,7 @@ async function boot() {
   const frame = (now: number) => {
     requestAnimationFrame(frame); if (lost) return; const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; const onMap = mode === 'map' && !dbg;
     // the map only draws while something changes, plus one final frame at full resolution
-    if (onMap) { if (orbit.update(dt)) wake(0.35); if (hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on'); awake -= dt; if (awake <= 0 && !dirty) { if (still) return; still = true; } else { if (still) frameMs = 17; still = false; } } else still = false;
+    if (onMap) { if (orbit.update(dt)) wake(0.35); if (hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on'); awake -= dt; if (awake <= 0 && !dirty) { if (still && !redrawQ) return; still = true; redrawQ = false; } else { if (still) frameMs = 17; still = false; } } else still = false;
     dev.frame(ms); frames++; frameMs = frameMs * 0.95 + Math.min(100, ms) * 0.05; time += dt; if (!onMap) wind.value = time;
     // character
     acc = Math.min(acc + (modal() || mode !== 'play' ? 0 : dt), STEP * 6); let land = 0; while (acc >= STEP) { player.step(input.enabled ? input.intent() : { ...IDLE, yaw: input.yaw }); land = Math.max(land, player.landing); acc -= STEP; } const a = acc / STEP;
@@ -327,7 +333,7 @@ async function boot() {
   if (asked) { linked = nav.bySlug(asked); if (!linked) setTimeout(() => hint(`That link names a place we don't have (“${asked.slice(0, 40)}”). Showing the whole campus.`, 6), 900); }
   else try { if (location.hash.length > 1) linked = nav.search(decodeURIComponent(location.hash.slice(1)))[0]?.place ?? null; } catch { /* malformed link */ }
   setTimeout(() => { $('#load').classList.add('gone'); setTimeout(() => ($('#load').hidden = true), 750); if (linked) ui.choose(linked); else if (!ui.selected) orbit.flyTo(overview()); }, 60);
-  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get jetOn() { return jetOn; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, tour, startTour, viewOf: (n: string) => { const p = nav.search(n)[0]?.place; return p?.b ? viewOf(p) : null; }, viewCache, crowns, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
+  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, hl: { hover: hoverFx, pick: pickFx, match: matchFx }, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get jetOn() { return jetOn; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, tour, startTour, viewOf: (n: string) => { const p = nav.search(n)[0]?.place; return p?.b ? viewOf(p) : null; }, viewCache, crowns, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
 }
 
 async function flat(notice: string) { const m = parseManifest(await (await fetchOk('world/campus.json')).json()), f = startFlat(m, { e: SPAWN.x, n: -SPAWN.z }, notice); if (params.has('test')) Object.assign(window, { __flat: f }); }
