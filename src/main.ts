@@ -21,13 +21,13 @@ import { CampusMap } from './ui/map';
 import { CampusBuilder } from './world/buildings';
 import { loadSurroundings } from './world/context';
 import { centroid, parseManifest, pointInPoly, type P2 } from './world/data';
-import { buildingMaterials, FILES as TEX_FILES, groundMaterial, loadTextures, wind } from './world/materials';
+import { buildingMaterials, FILES as TEX_FILES, groundMaterial, loadTextures, sway, wind } from './world/materials';
 import { buildProps, FOUNTAIN, signBatch } from './world/props';
 import { grandstand, parking, sports } from './world/site';
 import { crownOf, ViewCache, type Crown, type Solid } from './map3d/viewpoint';
 import { Sky, TIME_NAMES, type TimeKey } from './world/sky';
 import { Terrain } from './world/terrain';
-import { Forest, Undergrowth } from './world/trees';
+import { Forest, SUN, Undergrowth } from './world/trees';
 import { LandmarkModels } from './world/models';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
@@ -41,7 +41,7 @@ const Q = {
   ultra: { aa: true, dpr: 2, still: 1.25, shadow: 4096, mapShadow: 8192, r: 110, near: 140, dens: 1.6, under: 1.2 },
 } as const;
 type Quality = keyof typeof Q;
-const SKEY = 'deanza.settings.v1', S: Settings & { time: TimeKey } = { sensitivity: 1, invertY: false, toggleRun: false, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, pointerLock: false, volume: 0.7, muted: false, quality: touch ? 'low' : 'medium', minimap: true, time: 'afternoon' };
+const SKEY = 'deanza.settings.v1', S: Settings & { time: TimeKey } = { sensitivity: 1, invertY: false, toggleRun: false, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, pointerLock: false, volume: 0.7, muted: false, quality: touch ? 'low' : 'medium', minimap: true, treeMotion: !matchMedia('(prefers-reduced-motion: reduce)').matches, time: 'afternoon' };
 try { const v = JSON.parse(localStorage.getItem(SKEY) ?? '{}') as Record<string, unknown>; for (const k of Object.keys(S) as (keyof typeof S)[]) if (typeof v[k] === typeof S[k]) (S as unknown as Record<string, unknown>)[k] = v[k]; } catch { /* defaults */ }
 if (!(S.quality in Q)) S.quality = 'medium'; if (!(S.time in TIME_NAMES)) S.time = 'afternoon';
 const save = () => { try { localStorage.setItem(SKEY, JSON.stringify(S)); } catch { /* private mode */ } };
@@ -75,7 +75,7 @@ async function boot() {
   const b = new CampusBuilder(); for (const x of m.buildings) b.add(x); const props = buildProps(m, ter, b.m, b.colliders); grandstand(ter, b.m, b.colliders); const lots = parking(m, ter, b.colliders); const fields = sports(ter, S.quality === 'low' ? 0.6 : 1), bmats = buildingMaterials(tex), bmesh = b.m.build(bmats), details = bmesh.children.filter((c) => c.userData.detail && !c.userData.group) as THREE.Mesh[]; scene.add(lots, fields, bmesh, props.group, signBatch(b.signs));
   for (const [e, n, h, rad, k] of m.trees) if (k < 2) b.colliders.push({ t: 'box', x: e, y: ter.at(e, -n) + 1.5, z: -n, hx: k ? 0.12 + rad * 0.03 : 0.42, hy: 2, hz: k ? 0.12 + rad * 0.03 : 0.42, yaw: h }); tick(); await yieldUI();
   const inCampus = (x: number, z: number) => pointInPoly(x, -z, m.campus), sky = new Sky(scene, r, tex.concrete, q.shadow); sky.set(S.time);
-  const forest = new Forest(m, ter, tex, r, q.dens); forest.farMat.uniforms.sd.value = sky.dir; scene.add(forest.group); if (ctx) { scene.add(ctx.group); forest.addSurroundings(ctx.trees); }
+  const forest = new Forest(m, ter, tex, r, q.dens); forest.farMat.uniforms.sd.value = sky.dir; SUN.value = sky.dir; scene.add(forest.group); if (ctx) { scene.add(ctx.group); forest.addSurroundings(ctx.trees); }
   const nav = new Navigator(m), under = new Undergrowth(ter, tex, (x, z) => !!nav.buildingAt(x, -z), q.under); scene.add(under.group);
   const ph = await Physics.create(ter, b.colliders), player = new Player(ph, inCampus, (x, z) => ter.at(x, z)); tick(); if (!player.place(SPAWN.x, SPAWN.z, SPAWN.heading)) throw new Error('Spawn point is blocked; the campus data needs checking.'); player.grounded = true;
   const av = new Avatar(loadLook()), bikeM = new Bicycle(), rider = new THREE.Group(); rider.rotation.order = 'YXZ'; rider.add(av.root, bikeM.root); bikeM.root.visible = false; scene.add(rider);
@@ -280,7 +280,7 @@ async function boot() {
     requestAnimationFrame(frame); if (lost) return; const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; const onMap = mode === 'map' && !dbg;
     // the map only draws while something changes, plus one final frame at full resolution
     if (onMap) { if (orbit.update(dt)) wake(0.35); if (hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on'); awake -= dt; if (awake <= 0 && !dirty) { if (still && !redrawQ) return; still = true; redrawQ = false; } else { if (still) frameMs = 17; still = false; } } else still = false;
-    dev.frame(ms); frames++; frameMs = frameMs * 0.95 + Math.min(100, ms) * 0.05; time += dt; if (!onMap) wind.value = time;
+    dev.frame(ms); frames++; frameMs = frameMs * 0.95 + Math.min(100, ms) * 0.05; time += dt; if (!onMap) { wind.value = time; if (S.treeMotion) sway.value = time; }
     // character
     acc = Math.min(acc + (modal() || mode !== 'play' ? 0 : dt), STEP * 6); let land = 0; while (acc >= STEP) { player.step(input.enabled ? input.intent() : { ...IDLE, yaw: input.yaw }); land = Math.max(land, player.landing); acc -= STEP; } const a = acc / STEP;
     pos.lerpVectors(player.prev, player.pos, a); const dh = Math.atan2(Math.sin(player.heading - player.prevHeading), Math.cos(player.heading - player.prevHeading)), bk = player.bike; rider.position.copy(pos); rider.rotation.set(0, player.prevHeading + dh * a, bk ? -bk.lean : 0); gesture = Math.max(0, gesture - dt);

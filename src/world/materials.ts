@@ -14,6 +14,8 @@ export async function loadTextures(base: string, aniso: number, done: () => void
   return out;
 }
 export const wind = { value: 0 };
+/** clock for swaying vegetation; separate from `wind` so trees can be still while water and flags keep moving */
+export const sway = { value: 0 };
 /** 0 by day, 1 at night: lit windows and lamps. Set by the sky. */
 export const glow = { value: 0 };
 /** how bright the generic rooms behind the glass look by day; set by the sky */
