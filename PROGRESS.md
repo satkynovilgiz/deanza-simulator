@@ -13,7 +13,7 @@ Statuses: Completed · Partially completed · Blocked · Not started · Not veri
 | 4 | Vegetation | Partially completed | Medium LOD, asymmetry, translucency, bark normals, per-tree wind and setting. Species unverified |
 | 5 | Parking and vehicles | Partially completed | Six vehicle types, 2 LODs, clear of paths and doors, crossings, off on Low. No accessible stalls/signs (no data) |
 | 6 | Furniture and fountain | Partially completed | Estimated bike racks, bicycles, recycling; panned fountain audio. No new signs or spray |
-| 7 | Surroundings | Partially completed | Aerial grade at the seam, atmospheric haze, LOD hysteresis. No new streets or DEM mountains |
+| 7 | Surroundings | Partially completed | Aerial grade at the seam, atmospheric haze, LOD hysteresis, asphalt streets with illustrative markings outside the campus. No DEM mountains or sidewalks |
 | 8 | Lighting and weather | Completed | Real-sun clock, today's date option, five simulated weather presets, rain. Shadows unchanged |
 | 9 | Map interface | Partially completed | Saved places, entrance info, photography mode. No typography or label-overlap rework |
 | 10 | First-person exploration | Partially completed | Ambient traffic and birds; map view restored after a walk. Movement not retuned |

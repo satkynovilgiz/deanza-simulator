@@ -44,4 +44,4 @@ Not inspected: the college's virtual tour page and any other campus simulator. `
 - Textures added in Phase 5: original and procedural (`tools/make_textures_pbr.py`). Poly Haven and ambientCG (CC0) were considered and not used.
 - Vehicle dimensions: typical ranges for US compact cars, sedans, SUVs, pickups, minivans and electric cars, not any one model. No brands, badges or plates.
 - Sun position: the existing `sunDirection()` astronomical approximation at the campus origin; Pacific time and daylight saving from the browser's time zone data.
-- Streets outside the campus: still the NAIP aerial photo on USGS terrain. No street centreline or marking data was added.
+- Streets outside the campus: OpenStreetMap centrelines at the data's road-class widths (15, 13, 11, 9 m), draped on the lidar terrain. Widths are not surveyed; the gutter, double yellow centre line and lane dashes are illustrative, since lane counts and markings are not in the data. Highway 85 stays as the NAIP aerial photo.
