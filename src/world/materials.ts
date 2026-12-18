@@ -56,11 +56,23 @@ function litWindows(mat: THREE.MeshStandardMaterial) {
   };
   return mat;
 }
+/** Rain on built surfaces: upward-facing ones (steps, sills, platforms, flat roofs) darken and turn glossy; walls darken a little where rain runs down.
+ *  Driven by the shared weather uniform, so it costs nothing when dry beyond one uniform read. */
+export function wettable<T extends THREE.MeshStandardMaterial>(mat: T, top = 0.55, wall = 0.85): T {
+  const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (s, r) => {
+    prev?.call(mat, s, r); s.uniforms.wet = weather.wet;
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float wet;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      float wUp = 0.; if (wet > .001) { wUp = smoothstep(.55, .9, dot(normal, normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz))); diffuseColor.rgb *= mix(1., mix(${wall.toFixed(2)}, ${top.toFixed(2)}, wUp), wet); roughnessFactor = mix(roughnessFactor, .18, wet * wUp * .85); }`);
+  };
+  mat.customProgramCacheKey = () => `wet|${key()}`; return mat;
+}
 export function buildingMaterials(t: Tex): Record<Mat, THREE.MeshStandardMaterial> {
   const rep = (x: THREE.Texture, s: number) => { const c = x.clone(); c.repeat.set(s, s); return c; };
   return {
-    stucco: macroVariation(new THREE.MeshStandardMaterial({ color: new THREE.Color(1.18, 1.14, 1.1), map: rep(t.stucco, 0.4), normalMap: rep(t.stucco_n, 0.6), normalScale: new THREE.Vector2(0.45, 0.45), roughnessMap: rep(t.stucco_r, 0.4), roughness: 1, vertexColors: true }), 0.06),
-    tile: macroVariation(new THREE.MeshStandardMaterial({ map: t.tile, normalMap: t.tile_n, roughness: 0.88, vertexColors: true }), 0.05),
+    stucco: wettable(macroVariation(new THREE.MeshStandardMaterial({ color: new THREE.Color(1.18, 1.14, 1.1), map: rep(t.stucco, 0.4), normalMap: rep(t.stucco_n, 0.6), normalScale: new THREE.Vector2(0.45, 0.45), roughnessMap: rep(t.stucco_r, 0.4), roughness: 1, vertexColors: true }), 0.06)),
+    tile: wettable(macroVariation(new THREE.MeshStandardMaterial({ map: t.tile, normalMap: t.tile_n, roughness: 0.88, vertexColors: true }), 0.05)),
     plain: new THREE.MeshStandardMaterial({ roughness: 0.75, vertexColors: true }),
     glass: litWindows(new THREE.MeshStandardMaterial({ color: 0x07090a, roughness: 0.06, metalness: 0, envMapIntensity: 0.95 })),
     slats: new THREE.MeshStandardMaterial({ color: new THREE.Color(1.9, 1.85, 1.8), map: t.slats, roughness: 0.85, vertexColors: true }),
@@ -68,7 +80,7 @@ export function buildingMaterials(t: Tex): Record<Mat, THREE.MeshStandardMateria
     // street furniture: wood grain at 1 m per repeat and painted or bare metal, both tinted by vertex colour (mesher UVs are in metres)
     timber: new THREE.MeshStandardMaterial({ map: rep(t.timber, PBR_UV.timber), normalMap: rep(t.timber_n, PBR_UV.timber), normalScale: new THREE.Vector2(0.4, 0.4), roughnessMap: rep(t.timber_r, PBR_UV.timber), roughness: 1, vertexColors: true }),
     metal: new THREE.MeshStandardMaterial({ roughnessMap: rep(t.aluminium_r, PBR_UV.metal), roughness: 0.9, metalness: 0.55, envMapIntensity: 0.8, vertexColors: true }),
-    concrete: macroVariation(new THREE.MeshStandardMaterial({ map: rep(t.concrete, 1 / 3), normalMap: rep(t.concrete_n, 1 / 3), normalScale: new THREE.Vector2(0.35, 0.35), roughnessMap: rep(t.concrete_r, 1 / 3), roughness: 1, vertexColors: true }), 0.08),
+    concrete: wettable(macroVariation(new THREE.MeshStandardMaterial({ map: rep(t.concrete, 1 / 3), normalMap: rep(t.concrete_n, 1 / 3), normalScale: new THREE.Vector2(0.35, 0.35), roughnessMap: rep(t.concrete_r, 1 / 3), roughness: 1, vertexColors: true }), 0.08)),
   };
 }
 /** `far`: the same surfaces for views from the air, using each texture's average colour instead of its detail (much cheaper per pixel) */
