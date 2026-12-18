@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Navigator } from '../src/nav';
 import { buildingFromCode, locate, type RoomRecord } from '../src/rooms';
-import { clock12, fit, legs, minutes, Schedule, validate, walkMinutes } from '../src/schedule';
+import { clock12, fit, legs, minutes, nextClass, Schedule, validate, walkMinutes, whenText } from '../src/schedule';
 import { parseManifest } from '../src/world/data';
 
 class Mem { m = new Map<string, string>(); getItem(k: string) { return this.m.get(k) ?? null; } setItem(k: string, v: string) { this.m.set(k, v); } }
@@ -32,6 +32,21 @@ describe('schedule', () => {
     const s = new Schedule(new Mem()); s.put({ ...PHYS, days: [3] }); s.put(LAB); const [l] = legs(s.day(3)); expect(l.gap).toBe(75);
     expect(walkMinutes(390)).toBe(5); expect(walkMinutes(390, 1)).toBe(7); expect(walkMinutes(10)).toBe(1);
     expect(fit(10, 4)).toBe('ok'); expect(fit(10, 7)).toBe('tight'); expect(fit(10, 12)).toBe('late'); expect(fit(null, 4)).toBe('unknown'); expect(fit(-45, 4)).toBe('overlap');
+  });
+});
+
+describe('next class', () => {
+  const s = new Schedule(new Mem()); s.put(PHYS); s.put(LAB); // Monday 17:30, Wednesday 20:00
+  const at = (iso: string) => { const n = nextClass(s, new Date(iso)); return n ? `${n.entry.course} ${whenText(n)}` : 'none'; };
+  it('finds the next class and says when in plain words', () => {
+    expect(at('2026-12-14T16:45:00')).toBe('PHYS 4B in 45 min'); // Monday
+    expect(at('2026-12-14T17:35:00')).toBe('PHYS 4B now');
+    expect(at('2026-12-14T09:00:00')).toBe('PHYS 4B today at 5:30 PM');
+    expect(at('2026-12-14T19:00:00')).toBe('PHYS 4B Lab Wednesday at 8:00 PM');
+    expect(at('2026-12-16T21:00:00')).toBe('PHYS 4B Monday at 5:30 PM');
+    const one = new Schedule(new Mem()); one.put(PHYS); const n = nextClass(one, new Date('2026-12-14T18:00:00'))!; expect(whenText(n)).toBe('next Monday at 5:30 PM');
+    expect(at('2026-12-13T10:00:00')).toBe('PHYS 4B tomorrow at 5:30 PM'); // Sunday
+    expect(nextClass(new Schedule(new Mem()), new Date())).toBeNull();
   });
 });
 

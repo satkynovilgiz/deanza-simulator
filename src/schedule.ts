@@ -55,3 +55,17 @@ export const walkMinutes = (metres: number, speed = WALK_SPEED) => Math.max(1, M
 export type Fit = 'ok' | 'tight' | 'late' | 'overlap' | 'unknown';
 /** whether a passing period leaves enough time: `late` when the walk alone is longer than the gap */
 export function fit(gap: number | null, walk: number | null): Fit { if (gap !== null && gap < 0) return 'overlap'; if (gap === null || walk === null) return 'unknown'; if (walk > gap) return 'late'; return gap - walk < MARGIN_MIN ? 'tight' : 'ok'; }
+
+/** the next class to start from `now` (this device's clock), up to a week ahead; a class that started under 10 minutes ago still counts as "now" */
+export interface Next { entry: ClassEntry; day: number; inDays: number; inMinutes: number }
+export function nextClass(s: Schedule, now: Date): Next | null {
+  const m0 = now.getHours() * 60 + now.getMinutes(), d0 = now.getDay();
+  for (let k = 0; k < 8; k++) { const d = (d0 + k) % 7; for (const e of s.day(d)) { const t = minutes(e.start) + k * 1440 - m0; if (t >= -10) return { entry: e, day: d, inDays: k, inMinutes: t }; } }
+  return null;
+}
+/** "now", "in 45 min", "today at 5:30 PM", "tomorrow at 9:30 AM", "Friday at 8:00 PM", "next Monday at 9:00 AM" */
+export function whenText(n: Next): string {
+  const at = clock12(n.entry.start);
+  if (n.inMinutes <= 0) return 'now'; if (n.inDays === 0) return n.inMinutes < 120 ? `in ${n.inMinutes} min` : `today at ${at}`;
+  if (n.inDays === 1) return `tomorrow at ${at}`; return `${n.inDays === 7 ? 'next ' : ''}${DAY_NAMES[n.day]} at ${at}`;
+}
