@@ -22,7 +22,7 @@ import { CampusBuilder } from './world/buildings';
 import { loadSurroundings } from './world/context';
 import { centroid, parseManifest, pointInPoly, type P2 } from './world/data';
 import { buildingMaterials, groundMaterial, loadTextures, wind } from './world/materials';
-import { buildProps, FOUNTAIN, signMesh } from './world/props';
+import { buildProps, FOUNTAIN, signBatch } from './world/props';
 import { grandstand, parking, sports } from './world/site';
 import { crownOf, ViewCache, type Crown, type Solid } from './map3d/viewpoint';
 import { Sky, TIME_NAMES, type TimeKey } from './world/sky';
@@ -71,7 +71,7 @@ async function boot() {
   const ctx = await loadSurroundings(BASE, m, ter, aniso).catch((e: unknown) => { console.warn(e); return null; }); tick(); await yieldUI();
   const st = [s1.c, s2.c].map((c) => { const t = new THREE.CanvasTexture(c); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; return t; });
   const ground = groundMaterial(tex, st[0], st[1], m), groundNear = ter.build(ground), groundFar = ter.buildFar(groundMaterial(tex, st[0], st[1], m, true)); scene.add(groundNear, groundFar); tick(); await yieldUI();
-  const b = new CampusBuilder(); for (const x of m.buildings) b.add(x); const props = buildProps(m, ter, b.m, b.colliders); grandstand(ter, b.m, b.colliders); const lots = parking(m, ter, b.colliders); const fields = sports(ter, S.quality === 'low' ? 0.6 : 1), bmesh = b.m.build(buildingMaterials(tex)), details = bmesh.children.filter((c) => c.userData.detail) as THREE.Mesh[]; scene.add(lots, fields, bmesh, props.group); for (const s of b.signs) scene.add(signMesh(s));
+  const b = new CampusBuilder(); for (const x of m.buildings) b.add(x); const props = buildProps(m, ter, b.m, b.colliders); grandstand(ter, b.m, b.colliders); const lots = parking(m, ter, b.colliders); const fields = sports(ter, S.quality === 'low' ? 0.6 : 1), bmesh = b.m.build(buildingMaterials(tex)), details = bmesh.children.filter((c) => c.userData.detail) as THREE.Mesh[]; scene.add(lots, fields, bmesh, props.group, signBatch(b.signs));
   for (const [e, n, h, rad, k] of m.trees) if (k < 2) b.colliders.push({ t: 'box', x: e, y: ter.at(e, -n) + 1.5, z: -n, hx: k ? 0.12 + rad * 0.03 : 0.42, hy: 2, hz: k ? 0.12 + rad * 0.03 : 0.42, yaw: h }); tick(); await yieldUI();
   const inCampus = (x: number, z: number) => pointInPoly(x, -z, m.campus), sky = new Sky(scene, r, tex.concrete, q.shadow); sky.set(S.time);
   const forest = new Forest(m, ter, tex, r, q.dens); forest.farMat.uniforms.sd.value = sky.dir; scene.add(forest.group); if (ctx) { scene.add(ctx.group); forest.addSurroundings(ctx.trees); }
