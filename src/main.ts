@@ -203,17 +203,22 @@ async function boot() {
   };
   const begin = (k: 'enter' | 'leave', T: number) => { from.p.copy(cam.position); from.q.copy(cam.quaternion); from.fov = cam.fov; trans = 0; transId++; transT = S.reducedMotion ? 0.001 : T; setMode(k); };
   /** drops to walking height, at a chosen place or wherever the character already stands */
+  // major mapped roads (11 m and wider: Stevens Creek, Stelling, Bubb, McClellan, Mary, Highway 85) for the traffic sound
+  const arterials = m.roads.filter((x) => x[1] >= 11).flatMap((x) => x[2].slice(1).map((q, i) => [x[2][i], q] as [P2, P2])); let roadD = 999, ambT = 0;
+  const roadDist = (e: number, n: number) => { let d = 1e9; for (const [a, c] of arterials) { const dx = c[0] - a[0], dy = c[1] - a[1], t = Math.max(0, Math.min(1, ((e - a[0]) * dx + (n - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(a[0] + dx * t - e, a[1] + dy * t - n)); } return d; };
+  /** where the map was before walking, restored on return unless the walk went far from where it started */
+  let mapBefore: { pose: Pose; at: P2 } | null = null;
   const walk = (p: Place | null) => {
-    if (mode !== 'map') return; snd.start(); snd.rain(S.weather === 'rain' ? 1 : 0);
+    if (mode !== 'map') return; snd.start(); snd.rain(S.weather === 'rain' ? 1 : 0); mapBefore = { pose: { ...orbit.cur }, at: [0, 0] };
     if (p) {
       const a = nav.approach(p); let ok = false; if (player.bike) { player.dismount(); bikeM.root.visible = !!player.bike; }
       for (const R of [0, 1, 2, 3.5, 5, 7]) for (let i = 0; i < (R ? 10 : 1) && !ok; i++) { const x = a[0] + Math.cos(i * 0.628) * R, z = -a[1] + Math.sin(i * 0.628) * R; ok = !nav.buildingAt(x, -z) && player.place(x, z, Math.atan2(p.at[0] - x, -p.at[1] - z)); }
       if (!ok) return hint('There is no clear standing spot mapped beside this building.'); player.grounded = true; clear();
     }
     const g = route && progress(route, [player.pos.x, -player.pos.z]).rest[1]; if (g) player.heading = player.prevHeading = Math.atan2(g[0] - player.pos.x, -g[1] - player.pos.z);
-    pos.copy(player.pos); player.prev.copy(player.pos); input.yaw = player.heading; input.pitch = 0.1; begin('enter', 2.6); canvas.focus({ preventScroll: true }); $('#keys').classList.remove('off'); setTimeout(() => $('#keys').classList.add('off'), 12000);
+    if (mapBefore) mapBefore.at = [player.pos.x, player.pos.z]; pos.copy(player.pos); player.prev.copy(player.pos); input.yaw = player.heading; input.pitch = 0.1; begin('enter', 2.6); canvas.focus({ preventScroll: true }); $('#keys').classList.remove('off'); setTimeout(() => $('#keys').classList.add('off'), 12000);
   };
-  const toMap = () => { if (mode !== 'play') return; const a = Math.PI - input.yaw; orbit.jump({ x: player.pos.x, z: player.pos.z, dist: route ? 320 : 260, az: Math.atan2(Math.sin(a), Math.cos(a)), tilt: 0.9 }); begin('leave', 2.1); };
+  const toMap = () => { if (mode !== 'play') return; const a = Math.PI - input.yaw, back = mapBefore && !route && Math.hypot(player.pos.x - mapBefore.at[0], player.pos.z - mapBefore.at[1]) < 60 ? mapBefore.pose : null; orbit.jump(back ?? { x: player.pos.x, z: player.pos.z, dist: route ? 320 : 260, az: Math.atan2(Math.sin(a), Math.cos(a)), tilt: 0.9 }); mapBefore = null; begin('leave', 2.1); };
   const show = (id: string) => { const d = $<HTMLDialogElement>(id); if (!d.open) d.showModal(); ready(); wake(); };
   const look = () => { $<HTMLDialogElement>('#dlg-pause').close(); openCustomizer(loadLook(), (l) => { if (l) av.setLook(l); ready(); wake(); }); ready(); };
   const bike = () => { if (player.bike) { const e = player.dismount(); if (e) hint(e); else bikeM.root.visible = false; } else { const e = player.mount(); if (e) hint(e); else { bikeM.root.visible = true; av.root.position.set(0, 0, 0); } } document.querySelectorAll('[data-act=bike]').forEach((x) => (x.textContent = player.bike ? 'Get off' : 'Bike')); };
@@ -348,7 +353,8 @@ async function boot() {
       labels.move('you', [player.pos.x, player.pos.y + 2.1, player.pos.z]); const f = new Set(matches); if (ui.selected) f.add(ui.selected.id); if (hover) f.add(hover); if (!dbg) labels.update(cam, innerWidth, innerHeight, reach, f, matches.size > 0);
       scaleBar(reach); needle.style.transform = `rotate(${(-orbit.cur.az * 180) / Math.PI}deg)`; const flat = orbit.cur.tilt < 0.15; tiltB.textContent = flat ? '3D' : '2D'; tiltB.setAttribute('aria-label', flat ? 'Tilt the view' : 'Look straight down');
     }
-    T1.set(FOUNTAIN.e - cam.position.x, 0, -FOUNTAIN.n - cam.position.z).normalize(); T2.setFromMatrixColumn(cam.matrixWorld, 0); snd.update(dt, mode === 'play' ? Math.hypot(pos.x - FOUNTAIN.e, pos.z + FOUNTAIN.n) : 999, bk, T1.dot(T2)); if (!onMap && hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on');
+    T1.set(FOUNTAIN.e - cam.position.x, 0, -FOUNTAIN.n - cam.position.z).normalize(); T2.setFromMatrixColumn(cam.matrixWorld, 0); snd.update(dt, mode === 'play' ? Math.hypot(pos.x - FOUNTAIN.e, pos.z + FOUNTAIN.n) : 999, bk, T1.dot(T2));
+    if ((ambT -= dt) <= 0) { ambT = 0.5; roadD = mode === 'play' ? roadDist(pos.x, -pos.z) : 999; } snd.ambient(dt, roadD, mode === 'play' && !sky.dark && S.weather !== 'rain' && S.weather !== 'fog'); if (!onMap && hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on');
     uiT += dt; if (uiT > 0.15 && mode === 'play') { uiT = 0; const inside = nav.buildingAt(pos.x, -pos.z); let near = inside; if (!near) { let bd = 14; for (const x of named) { if (x.style === 'canopy') continue; for (const o of x.outline) { const d = Math.hypot(o[0] - pos.x, o[1] + pos.z); if (d < bd) { bd = d; near = x; } } } } const quad = Math.abs(pos.x - 7) < 18 && Math.abs(pos.z + 5) < 15; $('#where').textContent = quad ? 'Main Quad' : near ? near.name.replace(/^Building /, '') : ''; if (S.minimap) mini.drawMini(); dev.text(r, cam, pos, player.heading, forest.nearCount, near ? `${near.id} ${near.name}` : 'none');
       if (route && dest) { const g = progress(route, [pos.x, -pos.z]); $('#gturn').textContent = g.turn; $('#gdist').textContent = `${Math.round(g.remaining)} m`; const e = pin.position; if (Math.hypot(e.x - pos.x, e.z - pos.z) < 3.2) { hint(nav.verified(dest) ? `You have arrived at the ${dest.name}.` : `You have reached the mapped path nearest ${dest.name}.`, 5); clear(); } else if (g.off > 7) { off += 0.15; if (off > 1) { off = 0; const x = go(dest, noSteps); if (x) hint(x); } } else { off = 0; mini.route = { ...route, pts: g.rest }; drawRoute(g.rest); } } }
     else if (mode === 'map') dev.text(r, cam, pos, player.heading, forest.nearCount, hover ?? 'none');
