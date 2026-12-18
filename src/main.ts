@@ -21,14 +21,15 @@ import { CampusMap } from './ui/map';
 import { CampusBuilder } from './world/buildings';
 import { loadSurroundings } from './world/context';
 import { centroid, parseManifest, pointInPoly, type P2 } from './world/data';
-import { buildingMaterials, FILES as TEX_FILES, groundMaterial, loadTextures, sway, wind } from './world/materials';
+import { buildingMaterials, FILES as TEX_FILES, groundMaterial, loadTextures, sway, weather, wind } from './world/materials';
 import { buildFurniture } from './world/furniture';
 import { buildProps, FOUNTAIN, signBatch } from './world/props';
 import { grandstand, parking, sports } from './world/site';
 import { crownOf, ViewCache, type Crown, type Solid } from './map3d/viewpoint';
-import { Sky, TIME_NAMES, type TimeKey } from './world/sky';
+import { Sky, TIME_NAMES, WEATHER, type TimeKey } from './world/sky';
 import { Terrain } from './world/terrain';
 import { Forest, SUN, Undergrowth } from './world/trees';
+import { Rain } from './world/rain';
 import { LandmarkModels } from './world/models';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
@@ -42,7 +43,7 @@ const Q = {
   ultra: { aa: true, dpr: 2, still: 1.25, shadow: 4096, mapShadow: 8192, r: 110, near: 140, dens: 1.6, under: 1.2 },
 } as const;
 type Quality = keyof typeof Q;
-const SKEY = 'deanza.settings.v1', S: Settings & { time: TimeKey } = { sensitivity: 1, invertY: false, toggleRun: false, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, pointerLock: false, volume: 0.7, muted: false, quality: touch ? 'low' : 'medium', minimap: true, treeMotion: !matchMedia('(prefers-reduced-motion: reduce)').matches, time: 'afternoon' };
+const SKEY = 'deanza.settings.v1', S: Settings & { time: TimeKey } = { sensitivity: 1, invertY: false, toggleRun: false, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, pointerLock: false, volume: 0.7, muted: false, quality: touch ? 'low' : 'medium', minimap: true, treeMotion: !matchMedia('(prefers-reduced-motion: reduce)').matches, lightMode: 'preset', clock: 15.5, realSun: false, weather: 'clear', time: 'afternoon' };
 try { const v = JSON.parse(localStorage.getItem(SKEY) ?? '{}') as Record<string, unknown>; for (const k of Object.keys(S) as (keyof typeof S)[]) if (typeof v[k] === typeof S[k]) (S as unknown as Record<string, unknown>)[k] = v[k]; } catch { /* defaults */ }
 if (!(S.quality in Q)) S.quality = 'medium'; if (!(S.time in TIME_NAMES)) S.time = 'afternoon';
 const save = () => { try { localStorage.setItem(SKEY, JSON.stringify(S)); } catch { /* private mode */ } };
@@ -75,7 +76,8 @@ async function boot() {
   const ground = groundMaterial(tex, st[0], st[1], m), groundNear = ter.build(ground), groundFar = ter.buildFar(groundMaterial(tex, st[0], st[1], m, true)); scene.add(groundNear, groundFar); tick(); await yieldUI();
   const b = new CampusBuilder(); for (const x of m.buildings) b.add(x); const props = buildProps(m, ter, b.m, b.colliders), furn = buildFurniture(m, ter, b.m, b.colliders, b.doors); furn.bicycles.visible = S.quality !== 'low'; grandstand(ter, b.m, b.colliders); const park = parking(m, ter, b.colliders, b.doors.map((d) => d.pos)), lots = park.group; park.parked.group.visible = S.quality !== 'low'; const fields = sports(ter, S.quality === 'low' ? 0.6 : 1), bmats = buildingMaterials(tex), bmesh = b.m.build(bmats), details = bmesh.children.filter((c) => c.userData.detail && !c.userData.group) as THREE.Mesh[]; scene.add(lots, fields, bmesh, props.group, signBatch(b.signs), furn.bicycles);
   for (const [e, n, h, rad, k] of m.trees) if (k < 2) b.colliders.push({ t: 'box', x: e, y: ter.at(e, -n) + 1.5, z: -n, hx: k ? 0.12 + rad * 0.03 : 0.42, hy: 2, hz: k ? 0.12 + rad * 0.03 : 0.42, yaw: h }); tick(); await yieldUI();
-  const inCampus = (x: number, z: number) => pointInPoly(x, -z, m.campus), sky = new Sky(scene, r, tex.concrete, q.shadow); sky.set(S.time);
+  const inCampus = (x: number, z: number) => pointInPoly(x, -z, m.campus), sky = new Sky(scene, r, tex.concrete, q.shadow); if (!(S.weather in WEATHER)) S.weather = 'clear'; sky.weather = S.weather; if (S.lightMode === 'clock') sky.setClock(S.clock, S.realSun ? new Date() : undefined); else sky.set(S.time);
+  const rain = new Rain(S.quality === 'high' || S.quality === 'ultra' ? 4200 : 2600); scene.add(rain.mesh);
   const forest = new Forest(m, ter, tex, r, q.dens); forest.farMat.uniforms.sd.value = sky.dir; SUN.value = sky.dir; scene.add(forest.group); if (ctx) { scene.add(ctx.group); forest.addSurroundings(ctx.trees); }
   const nav = new Navigator(m), under = new Undergrowth(ter, tex, (x, z) => !!nav.buildingAt(x, -z), q.under); scene.add(under.group);
   const ph = await Physics.create(ter, b.colliders), player = new Player(ph, inCampus, (x, z) => ter.at(x, z)); tick(); if (!player.place(SPAWN.x, SPAWN.z, SPAWN.heading)) throw new Error('Spawn point is blocked; the campus data needs checking.'); player.grounded = true;
@@ -191,7 +193,7 @@ async function boot() {
   const begin = (k: 'enter' | 'leave', T: number) => { from.p.copy(cam.position); from.q.copy(cam.quaternion); from.fov = cam.fov; trans = 0; transId++; transT = S.reducedMotion ? 0.001 : T; setMode(k); };
   /** drops to walking height, at a chosen place or wherever the character already stands */
   const walk = (p: Place | null) => {
-    if (mode !== 'map') return; snd.start();
+    if (mode !== 'map') return; snd.start(); snd.rain(S.weather === 'rain' ? 1 : 0);
     if (p) {
       const a = nav.approach(p); let ok = false; if (player.bike) { player.dismount(); bikeM.root.visible = !!player.bike; }
       for (const R of [0, 1, 2, 3.5, 5, 7]) for (let i = 0; i < (R ? 10 : 1) && !ok; i++) { const x = a[0] + Math.cos(i * 0.628) * R, z = -a[1] + Math.sin(i * 0.628) * R; ok = !nav.buildingAt(x, -z) && player.place(x, z, Math.atan2(p.at[0] - x, -p.at[1] - z)); }
@@ -212,13 +214,16 @@ async function boot() {
     else if (a === 'interact') { const n = [...props.labels].sort((x, y) => Math.hypot(x.x - player.pos.x, x.z - player.pos.z) - Math.hypot(y.x - player.pos.x, y.z - player.pos.z))[0], d = b.doors.map((x) => ({ x, d: Math.hypot(x.pos[0] - player.pos.x, -x.pos[1] - player.pos.z) })).sort((x, y) => x.d - y.d)[0]; if (d && d.d < 4) hint(`${byId.get(d.x.id)!.name || 'This building'}: interiors are not modelled.`); else if (n && Math.hypot(n.x - player.pos.x, n.z - player.pos.z) < 9) hint(n.text); else hint('Nothing to interact with here.'); }
   };
   const input = new Input(canvas, S, act, $('#pad'), $('#knob'), $('#tjump')); document.querySelectorAll<HTMLElement>('[data-act]').forEach((x) => x.addEventListener('click', () => { act(x.dataset.act!); x.blur(); }));
-  const form = $<HTMLFormElement>('#settings'), tintFar = () => { forest.farMat.uniforms.tint.value.copy(sky.far); const pools = scene.getObjectByName('lampPools'); if (pools) pools.visible = sky.key === 'dusk' || sky.key === 'night'; }; tintFar();
+  const form = $<HTMLFormElement>('#settings'), tintFar = () => { forest.farMat.uniforms.tint.value.copy(sky.far); const pools = scene.getObjectByName('lampPools'); if (pools) pools.visible = sky.dark; }; tintFar(); sky.onChange = () => { tintFar(); dirty = true; wake(); };
+  const clockOut = $('#clock-out'), fmtClock = (h: number) => { const H = Math.floor(h), M = Math.round((h - H) * 60); return `${((H + 11) % 12) + 1}:${String(M).padStart(2, '0')} ${H < 12 ? 'AM' : 'PM'}`; };
+  const setClock = () => { S.lightMode = 'clock'; const el = sky.setClock(S.clock, S.realSun ? new Date() : undefined); clockOut.textContent = `${fmtClock(S.clock)} · sun ${Math.round(el)}°`; tintFar(); dirty = true; wake(); };
+  clockOut.textContent = fmtClock(S.clock);
   /** applies a preset without a reload; only multisampling and leaf density wait for the next load */
   const setQuality = (k: Quality) => {
     q = Q[k]; scale = Math.min(devicePixelRatio, q.dpr); under.q = q.under; park.parked.group.visible = furn.bicycles.visible = k !== 'low'; /* parked cars are decoration: off on Low */ dirty = true; scaleT = 0; wake(1);
     if (q.aa !== AA || q.dens !== DENS) hint('Most settings changed now. Edge smoothing and leaf detail change after a reload.', 4);
   };
-  const setTime = (k: TimeKey) => { S.time = k; sky.set(k); tintFar(); (form.elements.namedItem('time') as HTMLSelectElement).value = k; dirty = true; wake(); };
+  const setTime = (k: TimeKey) => { S.time = k; S.lightMode = 'preset'; sky.set(k); tintFar(); (form.elements.namedItem('time') as HTMLSelectElement).value = k; dirty = true; wake(); };
   window.addEventListener('keydown', (e) => {
     const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName); if (e.ctrlKey || e.metaKey || e.altKey || typing || modal()) return;
     if (e.key === '/' && mode === 'map') { e.preventDefault(); ui.focus(); } else if (e.code === 'KeyN' && mode === 'map') orbit.face(0);
@@ -234,7 +239,7 @@ async function boot() {
   menu.addEventListener('keydown', (e) => { const i = timeItems.indexOf(document.activeElement as HTMLButtonElement); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); timeItems[(i + (e.key === 'ArrowDown' ? 1 : timeItems.length - 1)) % timeItems.length].focus(); } else if (e.key === 'Escape') { e.stopPropagation(); close(); tb.focus(); } });
   document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target as Node) && e.target !== tb && !tb.contains(e.target as Node)) close(); });
   document.querySelectorAll('dialog').forEach((d) => { d.addEventListener('close', () => { ready(); wake(); if (mode === 'play') canvas.focus(); }); d.querySelector<HTMLButtonElement>('.close')?.addEventListener('click', () => d.close()); });
-  for (const el of form.elements as unknown as Iterable<HTMLInputElement | HTMLSelectElement>) { const k = el.name as keyof typeof S; if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = S[k] as boolean; else el.value = String(S[k]); el.addEventListener('input', () => { (S as unknown as Record<string, unknown>)[k] = el instanceof HTMLInputElement ? (el.type === 'checkbox' ? el.checked : +el.value) : el.value; save(); if (k === 'time') setTime(S.time); if (k === 'quality') setQuality(S.quality); if (k === 'minimap') $('#mini').hidden = !S.minimap; snd.apply(); }); }
+  for (const el of form.elements as unknown as Iterable<HTMLInputElement | HTMLSelectElement>) { const k = el.name as keyof typeof S; if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = S[k] as boolean; else el.value = String(S[k]); el.addEventListener('input', () => { (S as unknown as Record<string, unknown>)[k] = el instanceof HTMLInputElement ? (el.type === 'checkbox' ? el.checked : +el.value) : el.value; save(); if (k === 'time') setTime(S.time); if (k === 'clock' || (k === 'realSun' && S.lightMode === 'clock')) setClock(); if (k === 'weather') { sky.setWeather(S.weather); snd.rain(S.weather === 'rain' ? 1 : 0); } if (k === 'quality') setQuality(S.quality); if (k === 'minimap') $('#mini').hidden = !S.minimap; snd.apply(); }); }
   form.addEventListener('submit', (e) => e.preventDefault());
   av.onStep = () => { const s = ter.surface(player.pos.x, player.pos.z), inB = nav.buildingAt(player.pos.x, -player.pos.z); snd.step(!inB && s.grass > 0.5 ? 'grass' : !inB && s.bed > 0.5 ? 'bed' : 'hard', Math.hypot(player.vel.x, player.vel.z)); };
   const resize = () => { const W = innerWidth, H = innerHeight; r.setSize(W, H, false); cam.aspect = W / H; orbit.resize(W, H); cam.updateProjectionMatrix(); dirty = true; wake(); }; window.addEventListener('resize', resize); resize();
@@ -280,7 +285,7 @@ async function boot() {
   const frame = (now: number) => {
     requestAnimationFrame(frame); if (lost) return; const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; const onMap = mode === 'map' && !dbg;
     // the map only draws while something changes, plus one final frame at full resolution
-    if (onMap) { if (orbit.update(dt)) wake(0.35); if (hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on'); awake -= dt; if (awake <= 0 && !dirty) { if (still && !redrawQ) return; still = true; redrawQ = false; } else { if (still) frameMs = 17; still = false; } } else still = false;
+    if (onMap) { if (orbit.update(dt)) wake(0.35); if (hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on'); awake -= dt; if (awake <= 0 && !dirty && !rain.mesh.visible) { /* falling rain keeps the map animating; everything else idles */ if (still && !redrawQ) return; still = true; redrawQ = false; } else { if (still) frameMs = 17; still = false; } } else still = false;
     dev.frame(ms); frames++; frameMs = frameMs * 0.95 + Math.min(100, ms) * 0.05; time += dt; if (!onMap) { wind.value = time; if (S.treeMotion) sway.value = time; }
     // character
     acc = Math.min(acc + (modal() || mode !== 'play' ? 0 : dt), STEP * 6); let land = 0; while (acc >= STEP) { player.step(input.enabled ? input.intent() : { ...IDLE, yaw: input.yaw }); land = Math.max(land, player.landing); acc -= STEP; } const a = acc / STEP;
@@ -321,6 +326,7 @@ async function boot() {
     if (pin.visible) { const k = mode === 'map' ? Math.max(1, reach * 0.02) : 1; pin.scale.setScalar(k); pin.rotation.y = onMap ? 0 : time * 1.2; pin.position.y = surfaceY(pin.position.x, -pin.position.z) + (k > 1 ? k * 0.5 : 2.6) + (S.reducedMotion || onMap ? 0 : Math.sin(time * 2) * 0.12); }
     // fine building detail only near the camera: past a few hundred metres it is smaller than a pixel
     for (const d of details) { const s = d.geometry.boundingSphere!; d.visible = cam.position.distanceTo(s.center) - s.radius < 330; }
+    if (rain.update(dt, cam.position, S.weather === 'rain' && !S.reducedMotion && S.quality !== 'low' ? 1 : 0, sky.dark)) weather.t.value = rain.time; /* no falling streaks on Low or with reduced motion; the wet ground stays */
     ctx?.update(cam.position); models.update(cam.position, dt); if (park.parked.group.visible && park.parked.update(cam.position)) dirty = true;
     r.info.reset(); r.render(scene, cam);
     if (mode === 'map') {
@@ -338,7 +344,7 @@ async function boot() {
   if (asked) { linked = nav.bySlug(asked); if (!linked) setTimeout(() => hint(`That link names a place we don't have (“${asked.slice(0, 40)}”). Showing the whole campus.`, 6), 900); }
   else try { if (location.hash.length > 1) linked = nav.search(decodeURIComponent(location.hash.slice(1)))[0]?.place ?? null; } catch { /* malformed link */ }
   setTimeout(() => { $('#load').classList.add('gone'); setTimeout(() => ($('#load').hidden = true), 750); if (linked) ui.choose(linked); else if (!ui.selected) orbit.flyTo(overview()); }, 60);
-  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, hl: { hover: hoverFx, pick: pickFx, match: matchFx }, models, park, furn, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get jetOn() { return jetOn; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, tour, startTour, viewOf: (n: string) => { const p = nav.search(n)[0]?.place; return p?.b ? viewOf(p) : null; }, viewCache, crowns, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
+  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, hl: { hover: hoverFx, pick: pickFx, match: matchFx }, models, park, furn, rain, setWeather: (w: typeof S.weather) => { S.weather = w; sky.setWeather(w); }, setClock: (h: number, today = false) => { S.clock = h; S.realSun = today; setClock(); }, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get jetOn() { return jetOn; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, tour, startTour, viewOf: (n: string) => { const p = nav.search(n)[0]?.place; return p?.b ? viewOf(p) : null; }, viewCache, crowns, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
 }
 
 async function flat(notice: string) { const m = parseManifest(await (await fetchOk('world/campus.json')).json()), f = startFlat(m, { e: SPAWN.x, n: -SPAWN.z }, notice); if (params.has('test')) Object.assign(window, { __flat: f }); }

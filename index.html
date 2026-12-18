@@ -62,6 +62,10 @@
   <form id="settings">
     <label>Graphics <select name="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
     <label>Time of day <select name="time"><option value="dawn">Early morning</option><option value="morning">Morning</option><option value="midday">Midday</option><option value="afternoon">Afternoon</option><option value="golden">Golden hour</option><option value="sunset">Sunset</option><option value="dusk">Blue hour</option><option value="night">Night</option></select></label>
+    <label>Clock <input type="range" name="clock" min="5" max="22" step="0.25" aria-describedby="light-note"> <output id="clock-out" for="clock"></output></label>
+    <label class="check"><input type="checkbox" name="realSun"> Sun position for today's date</label>
+    <label>Weather <select name="weather"><option value="clear">Clear California daylight</option><option value="partly">Partly cloudy</option><option value="overcast">Overcast</option><option value="rain">Light rain</option><option value="fog">Morning fog</option></select></label>
+    <p class="note" id="light-note">Time presets are artistic looks. The clock uses the computed sun position at the campus (12 Aug 2018 unless today's date is chosen). Weather is simulated, never live.</p>
     <label>Look sensitivity <input type="range" name="sensitivity" min="0.3" max="2.5" step="0.1"></label>
     <label>Volume <input type="range" name="volume" min="0" max="1" step="0.05"></label>
     <label class="check"><input type="checkbox" name="muted"> Mute</label>
