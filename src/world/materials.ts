@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Mat } from './mesher';
 import type { Manifest } from './data';
-import { around } from './context';
+import { AERIAL_GRADE, around } from './context';
 import { macroVariation, PBR_FILES } from './pbr';
 export interface Tex { [k: string]: THREE.Texture }
 export const FILES = [...new Set(['stucco', 'stucco_n', 'tile', 'tile_n', 'paver', 'concrete', 'asphalt', 'grass', 'mulch', 'slats', 'bark', 'leaf_broad', 'leaf_small', 'needle', ...PBR_FILES])];
@@ -111,7 +111,7 @@ export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: 
         col *= 1. - .2 * smoothstep(-aw, aw, d) * (1. - smoothstep(.04, .16, d)); // grass shaded where it meets the curb
       }
       #endif
-      col *= .70 + .42 * mac; if (off > .01) col = mix(col, texture2D(around, vec2(p.x + 1800., 1800. - p.y) / 3600.).rgb, off); diffuseColor.rgb *= col;`);
+      col *= .70 + .42 * mac; if (off > .01) { vec3 a = max(texture2D(around, vec2(p.x + 1800., 1800. - p.y) / 3600.).rgb - ${AERIAL_GRADE.black}, 0.) * ${AERIAL_GRADE.gain.toFixed(3)}; a = max(mix(vec3(dot(a, vec3(.2126, .7152, .0722))), a, ${AERIAL_GRADE.sat.toFixed(3)}), 0.); col = mix(col, a, off); } /* same grade as the surrounding tiles, so the seam does not change tone */ diffuseColor.rgb *= col;`);
   };
   if (far) { mat.defines = { FAR_GROUND: '' }; mat.customProgramCacheKey = () => 'far-ground'; }
   return mat;
