@@ -30,6 +30,7 @@ import { buildProps, FOUNTAIN, signBatch } from './world/props';
 import { grandstand, parking, sports } from './world/site';
 import { crownOf, ViewCache, type Crown, type Solid } from './map3d/viewpoint';
 import { pacificHours, Sky, TIME_NAMES, WEATHER, type TimeKey } from './world/sky';
+import { buildStreets } from './world/streets';
 import { Terrain } from './world/terrain';
 import { Forest, SUN, Undergrowth } from './world/trees';
 import { Rain } from './world/rain';
@@ -77,7 +78,7 @@ async function boot() {
   const ctx = await loadSurroundings(BASE, m, ter, aniso).catch((e: unknown) => { console.warn(e); return null; }); tick(); await yieldUI();
   const st = [s1.c, s2.c].map((c) => { const t = new THREE.CanvasTexture(c); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; return t; });
   const ground = groundMaterial(tex, st[0], st[1], m), groundNear = ter.build(ground), groundFar = ter.buildFar(groundMaterial(tex, st[0], st[1], m, true)); scene.add(groundNear, groundFar); tick(); await yieldUI();
-  const b = new CampusBuilder(); for (const x of m.buildings) b.add(x); const props = buildProps(m, ter, b.m, b.colliders), furn = buildFurniture(m, ter, b.m, b.colliders, b.doors); furn.bicycles.visible = S.quality !== 'low'; grandstand(ter, b.m, b.colliders); const park = parking(m, ter, b.colliders, b.doors.map((d) => d.pos)), lots = park.group; park.parked.group.visible = S.quality !== 'low'; const fields = sports(ter, S.quality === 'low' ? 0.6 : 1), bmats = buildingMaterials(tex), bmesh = b.m.build(bmats), details = bmesh.children.filter((c) => c.userData.detail && !c.userData.group) as THREE.Mesh[]; scene.add(lots, fields, bmesh, props.group, signBatch(b.signs), furn.bicycles);
+  const b = new CampusBuilder(); for (const x of m.buildings) b.add(x); const props = buildProps(m, ter, b.m, b.colliders), furn = buildFurniture(m, ter, b.m, b.colliders, b.doors); furn.bicycles.visible = S.quality !== 'low'; grandstand(ter, b.m, b.colliders); const park = parking(m, ter, b.colliders, b.doors.map((d) => d.pos)), lots = park.group; park.parked.group.visible = S.quality !== 'low'; const fields = sports(ter, S.quality === 'low' ? 0.6 : 1), bmats = buildingMaterials(tex), bmesh = b.m.build(bmats), details = bmesh.children.filter((c) => c.userData.detail && !c.userData.group) as THREE.Mesh[]; scene.add(lots, fields, bmesh, props.group, signBatch(b.signs), furn.bicycles, buildStreets(m, ter, tex));
   for (const [e, n, h, rad, k] of m.trees) if (k < 2) b.colliders.push({ t: 'box', x: e, y: ter.at(e, -n) + 1.5, z: -n, hx: k ? 0.12 + rad * 0.03 : 0.42, hy: 2, hz: k ? 0.12 + rad * 0.03 : 0.42, yaw: h }); tick(); await yieldUI();
   const inCampus = (x: number, z: number) => pointInPoly(x, -z, m.campus), sky = new Sky(scene, r, tex.concrete, q.shadow); if (!(S.weather in WEATHER)) S.weather = 'clear'; sky.weather = S.weather; if (S.lightMode === 'clock') sky.setClock(S.clock, S.realSun ? new Date() : undefined); else sky.set(S.time);
   const rain = new Rain(S.quality === 'high' || S.quality === 'ultra' ? 4200 : 2600); scene.add(rain.mesh);
