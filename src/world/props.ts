@@ -123,7 +123,7 @@ export function buildProps(m: Manifest, ter: Terrain, M: Mesher, col: Collider[]
   // ---- street furniture
   const blocked = (e: number, n: number) => m.buildings.some((b) => b.style !== 'canopy' && pointInPoly(e, n, b.outline));
   const bench = (e: number, n: number, yaw: number) => {
-    const z = y(e, n), g = new Frame(M, [e, n], Math.cos(yaw), Math.sin(yaw)); for (let i = 0; i < 4; i++) g.box('plain', -0.95, 0.95, -0.24 + i * 0.125, -0.14 + i * 0.125, z + 0.42, z + 0.47, 0x7a5638, { bottom: true });
+    const z = y(e, n), g = new Frame(M, [e, n], Math.cos(yaw), Math.sin(yaw)); for (let i = 0; i < 4; i++) g.box('timber', -0.95, 0.95, -0.24 + i * 0.125, -0.14 + i * 0.125, z + 0.42, z + 0.47, 0x7a5638, { bottom: true });
     for (const x of [-0.7, 0.7]) g.box('concrete', x - 0.12, x + 0.12, -0.22, 0.24, z - 0.1, z + 0.42, 0xe8e0d0); cbox(e, n, z, z + 0.46, 0.95, 0.25, yaw);
   };
   const bin = (e: number, n: number) => { const z = y(e, n); prism(ring(e, n, 0.3, 10), z - 0.1, z + 0.82, 'concrete', 0xd9cfbd); prism(ring(e, n, 0.31, 10), z + 0.82, z + 0.98, 'plain', 0x6b2a22); cbox(e, n, z, z + 0.95, 0.28, 0.28); };
@@ -137,9 +137,9 @@ export function buildProps(m: Manifest, ter: Terrain, M: Mesher, col: Collider[]
     if (k === 'bench') bench(e, n, dir === null ? wallAngle(e, n) : (-dir * Math.PI) / 180);
     else if (k === 'waste_basket') bin(e, n);
     else if (k === 'picnic_table') {
-      const g = new Frame(M, [e, n], 1, 0); g.box('plain', -0.9, 0.9, -0.38, 0.38, z + 0.7, z + 0.76, 0x7a5638, { bottom: true });
-      for (const s of [-0.72, 0.72]) g.box('plain', -0.9, 0.9, s - 0.14, s + 0.14, z + 0.42, z + 0.47, 0x7a5638, { bottom: true }); g.box('concrete', -0.2, 0.2, -0.2, 0.2, z - 0.1, z + 0.7, 0xd8d0c0); cbox(e, n, z, z + 0.75, 0.9, 0.8);
-    } else if (k === 'bollard') prism(ring(e, n, 0.1, 8), z, z + 0.95, 'plain', 0x8a857a);
+      const g = new Frame(M, [e, n], 1, 0); g.box('timber', -0.9, 0.9, -0.38, 0.38, z + 0.7, z + 0.76, 0x7a5638, { bottom: true });
+      for (const s of [-0.72, 0.72]) g.box('timber', -0.9, 0.9, s - 0.14, s + 0.14, z + 0.42, z + 0.47, 0x7a5638, { bottom: true }); g.box('concrete', -0.2, 0.2, -0.2, 0.2, z - 0.1, z + 0.7, 0xd8d0c0); cbox(e, n, z, z + 0.75, 0.9, 0.8);
+    } else if (k === 'bollard') prism(ring(e, n, 0.1, 8), z, z + 0.95, 'metal', 0x8a857a);
   }
   // planters and bins visible in the plaza photos (positions read from the panorama, estimated)
   const pl = rng(12), flowers: THREE.Matrix4[] = [];

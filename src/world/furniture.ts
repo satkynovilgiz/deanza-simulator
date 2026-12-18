@@ -68,7 +68,7 @@ export function buildFurniture(m: Manifest, ter: Terrain, M: Mesher, col: Collid
       col.push({ t: 'box', x: p.e, y: z + h / 2, z: -p.n, hx: w / 2, hy: h / 2, hz: d / 2, yaw: p.yaw }); continue;
     }
     const { len, hoop, gap } = FURNITURE.bikeRack, n = Math.round(len / gap);
-    for (let i = 0; i < n; i++) { const x = -len / 2 + gap * (i + 0.5); f.box('plain', x - 0.025, x + 0.025, -0.38, -0.33, z - 0.1, z + hoop, 0x3b3d40); f.box('plain', x - 0.025, x + 0.025, 0.33, 0.38, z - 0.1, z + hoop, 0x3b3d40); f.box('plain', x - 0.025, x + 0.025, -0.38, 0.38, z + hoop - 0.05, z + hoop, 0x3b3d40); }
+    for (let i = 0; i < n; i++) { const x = -len / 2 + gap * (i + 0.5); f.box('metal', x - 0.025, x + 0.025, -0.38, -0.33, z - 0.1, z + hoop, 0x3b3d40); f.box('metal', x - 0.025, x + 0.025, 0.33, 0.38, z - 0.1, z + hoop, 0x3b3d40); f.box('metal', x - 0.025, x + 0.025, -0.38, 0.38, z + hoop - 0.05, z + hoop, 0x3b3d40); }
     col.push({ t: 'box', x: p.e, y: z + hoop / 2, z: -p.n, hx: len / 2, hy: hoop / 2, hz: 0.4, yaw: p.yaw });
     // parked bicycles: some hoops used, bikes perpendicular to the rack, front wheel through the hoop
     for (let i = 0; i < n; i++) if (r() < 0.45) { const x = -len / 2 + gap * (i + 0.5) + 0.12, w = f.w(x, 0, z), side = r() < 0.5 ? 0 : Math.PI;
