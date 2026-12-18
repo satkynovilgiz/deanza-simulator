@@ -4,7 +4,7 @@ import { pointInPoly, rng, type Manifest, type P2 } from './data';
 import type { Terrain } from './terrain';
 import { glow } from './materials';
 import type { Collider, Sign } from './buildings';
-import { wind } from './materials';
+import { weather, wind } from './materials';
 
 export const FOUNTAIN = { e: 2.0, n: 4.0 }, FLAGPOLE = { e: 23.7, n: -2.7 };
 export interface Props { group: THREE.Group; update(dt: number): void; /** jet animation that skips work when it cannot be seen */ jetUpdate(dt: number, view?: { frustum: THREE.Frustum; eye: THREE.Vector3 }): boolean; labels: { text: string; x: number; y: number; z: number }[] }
@@ -68,15 +68,17 @@ export function buildProps(m: Manifest, ter: Terrain, M: Mesher, col: Collider[]
   // rings spread from where the jet falls; the floor shows through more where the view is steep, with soft caustics; colour from the 2018 plaza photo (teal over a greenish floor).
   const waterMat = new THREE.MeshStandardMaterial({ color: 0x2b7774, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.9, envMapIntensity: 1.05, depthWrite: false });
   waterMat.onBeforeCompile = (s) => {
-    s.uniforms.wt = wind; s.uniforms.fc = { value: new THREE.Vector2(F.e, -F.n) };
+    s.uniforms.wt = wind; s.uniforms.fc = { value: new THREE.Vector2(F.e, -F.n) }; s.uniforms.wet = weather.wet; s.uniforms.rt = weather.t;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = (modelMatrix * vec4(position,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; uniform float wt; uniform vec2 fc;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; uniform float wt, wet, rt; uniform vec2 fc;')
       .replace('#include <normal_fragment_maps>', `vec2 q = vP.xz; vec2 g = vec2(0.);
       // four wave trains at different scales and headings; derivatives of sums of sines
       g += vec2(.8, .6) * cos(dot(q, vec2(.8, .6)) * 4.1 + wt * 1.7) * .05; g += vec2(-.5, .87) * cos(dot(q, vec2(-.5, .87)) * 6.3 - wt * 2.1) * .035;
       g += vec2(.17, -.98) * cos(dot(q, vec2(.17, -.98)) * 11.7 + wt * 3.3) * .022; g += vec2(-.94, -.34) * cos(dot(q, vec2(-.94, -.34)) * 17.9 - wt * 4.4) * .014;
       // rings from the jet's splash, fading with distance
       float rd = length(q - fc); g += normalize(q - fc + 1e-4) * cos(rd * 9. - wt * 6.) * .05 * exp(-rd * .55);
+      // simulated rain: small rings where drops land, each cell on its own beat
+      if (wet > .001) { vec2 cc = floor(q * 2.2), lq = fract(q * 2.2) - .5; float h = fract(sin(dot(cc, vec2(12.99, 78.23))) * 43758.55), ph = fract(rt * 1.4 + h), rr = length(lq); g += normalize(lq + 1e-4) * cos(rr * 46. - ph * 30.) * .06 * (1. - ph) * smoothstep(.45, .05, rr) * wet; }
       normal = normalize(normal + (viewMatrix * vec4(g.x, 0., g.y, 0.)).xyz * 2.2);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       { vec3 V = normalize(cameraPosition - vP); float steep = clamp(V.y, 0., 1.);
