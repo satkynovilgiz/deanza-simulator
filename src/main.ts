@@ -237,11 +237,12 @@ async function boot() {
   let lost = false; canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; hint('Graphics were interrupted. Restoring…', 60); }); canvas.addEventListener('webglcontextrestored', () => location.reload());
 
   // ---- walking camera
+  /* scratch vectors reused every frame, so walking and flying allocate nothing per frame */ const T1 = new THREE.Vector3(), T2 = new THREE.Vector3(), T3 = new THREE.Vector3(), FP = new THREE.Vector3();
   const camP = new THREE.Vector3(), tgt = new THREE.Vector3(), walkQ = new THREE.Quaternion(), look4 = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0); let dist = 4.3;
   const follow = (dt: number, snap = false) => {
-    const y = input.yaw, pi = input.pitch, ride = !!player.bike, dir = new THREE.Vector3(Math.sin(y) * Math.cos(pi), -Math.sin(pi), Math.cos(y) * Math.cos(pi)); head.copy(pos).add(new THREE.Vector3(0, ride ? 1.5 : 1.48, 0));
-    if (first) { const f = new THREE.Vector3(Math.sin(player.heading), 0, Math.cos(player.heading)); camP.copy(pos).addScaledVector(f, ride ? 0.2 : 0.1).add(new THREE.Vector3(0, ride ? 1.62 : 1.64, 0)); tgt.copy(camP).add(dir); return; }
-    const right = new THREE.Vector3(-Math.cos(y), 0, Math.sin(y)), sh = ph.cameraCast(head, right, 0.42), o = head.clone().addScaledVector(right, sh * 0.9), want = input.zoom * (ride ? 1.25 : 1), back = dir.clone().negate(), hit = Math.max(0.35, ph.cameraCast(o, back, want)); dist = snap ? hit : hit < dist ? Math.max(hit, dist - dt * 30) : dist + (hit - dist) * (1 - Math.exp(-dt * 5)); if (hit < dist) dist = hit; camP.copy(o).addScaledVector(back, dist); camP.y = Math.max(camP.y, ter.at(camP.x, camP.z) + 0.25); tgt.copy(o).addScaledVector(dir, 4); av.root.visible = dist > 0.7;
+    const y = input.yaw, pi = input.pitch, ride = !!player.bike, dir = T1.set(Math.sin(y) * Math.cos(pi), -Math.sin(pi), Math.cos(y) * Math.cos(pi)); head.copy(pos); head.y += ride ? 1.5 : 1.48;
+    if (first) { const f = T2.set(Math.sin(player.heading), 0, Math.cos(player.heading)); camP.copy(pos).addScaledVector(f, ride ? 0.2 : 0.1); camP.y += ride ? 1.62 : 1.64; tgt.copy(camP).add(dir); return; }
+    const right = T2.set(-Math.cos(y), 0, Math.sin(y)), sh = ph.cameraCast(head, right, 0.42), o = T3.copy(head).addScaledVector(right, sh * 0.9), want = input.zoom * (ride ? 1.25 : 1), back = dir.negate(), hit = Math.max(0.35, ph.cameraCast(o, back, want)); dist = snap ? hit : hit < dist ? Math.max(hit, dist - dt * 30) : dist + (hit - dist) * (1 - Math.exp(-dt * 5)); if (hit < dist) dist = hit; camP.copy(o).addScaledVector(back, dist); camP.y = Math.max(camP.y, ter.at(camP.x, camP.z) + 0.25); tgt.copy(o).addScaledVector(back, -4); av.root.visible = dist > 0.7;
   };
   /** Between the two cameras: cross the ground first, then come down, so the view arrives from above rather than through a wall. */
   // Flights between the air and the ground follow one curve through a waypoint chosen so the camera stays out of tree crowns, buildings and the ground.
@@ -280,7 +281,7 @@ async function boot() {
     // character
     acc = Math.min(acc + (modal() || mode !== 'play' ? 0 : dt), STEP * 6); let land = 0; while (acc >= STEP) { player.step(input.enabled ? input.intent() : { ...IDLE, yaw: input.yaw }); land = Math.max(land, player.landing); acc -= STEP; } const a = acc / STEP;
     pos.lerpVectors(player.prev, player.pos, a); const dh = Math.atan2(Math.sin(player.heading - player.prevHeading), Math.cos(player.heading - player.prevHeading)), bk = player.bike; rider.position.copy(pos); rider.rotation.set(0, player.prevHeading + dh * a, bk ? -bk.lean : 0); gesture = Math.max(0, gesture - dt);
-    if (bk) { const f = new THREE.Vector3(Math.sin(player.heading), 0, Math.cos(player.heading)), A = ph.ground(pos.x + f.x * 0.55, pos.y + 0.9, pos.z + f.z * 0.55, 2), B = ph.ground(pos.x - f.x * 0.5, pos.y + 0.9, pos.z - f.z * 0.5, 2); if (A !== null && B !== null && Math.abs(A - B) < 0.6) rider.rotation.x = -Math.atan2(A - B, 1.05); bikeM.pose(bk.roll, bk.crank, bk.steer); if (bk.speed > 1 && !input.enabled) bk.speed *= 0.98; }
+    if (bk) { const f = T1.set(Math.sin(player.heading), 0, Math.cos(player.heading)), A = ph.ground(pos.x + f.x * 0.55, pos.y + 0.9, pos.z + f.z * 0.55, 2), B = ph.ground(pos.x - f.x * 0.5, pos.y + 0.9, pos.z - f.z * 0.5, 2); if (A !== null && B !== null && Math.abs(A - B) < 0.6) rider.rotation.x = -Math.atan2(A - B, 1.05); bikeM.pose(bk.roll, bk.crank, bk.steer); if (bk.speed > 1 && !input.enabled) bk.speed *= 0.98; }
     const sp = Math.hypot(player.vel.x, player.vel.z); if (!modal() && mode !== 'map') av.update(dt, { speed: bk ? 0 : sp, turn: player.turn, grounded: player.grounded, vy: player.vel.y, landing: land, gesture, riding: bk ? { crank: bk.crank, lean: bk.lean, steer: bk.steer, coast: bk.coast } : null });
     if (bk && mode === 'play' && performance.now() - input.lastInput > 1200) { const e = Math.atan2(Math.sin(player.heading - input.yaw), Math.cos(player.heading - input.yaw)); input.yaw += e * (1 - Math.exp(-dt * 1.6)); }
     // camera
@@ -298,11 +299,11 @@ async function boot() {
     { const gy = player.grounded ? pos.y : ph.ground(pos.x, pos.y + 0.3, pos.z, 4); blob.visible = av.root.visible && gy !== null; if (gy !== null) { const h = Math.max(0, pos.y - gy); blob.position.set(pos.x, gy + 0.015, pos.z); blob.rotation.y = player.heading; blob.scale.set(0.62, 1, bk ? 1.7 : 0.72); blob.material.opacity = Math.max(0, 1 - h * 1.2); } }
     cam.updateMatrixWorld(); sky.mesh.position.copy(cam.position); if (!onMap) sky.mat.uniforms.t.value = time * 0.00035;
     // detail follows the character when walking and the centre of the map when flying
-    const wide = dbg ? reach > 0 : mode !== 'play', fp = dbg ? (wide ? dbg.t : dbg.p) : mode === 'map' ? new THREE.Vector3(orbit.cur.x, ter.at(orbit.cur.x, orbit.cur.z), orbit.cur.z) : pos; forest.nearDist = !wide || reach < 170 ? q.near : 0; if (forest.update(cam, fp, dirty, wide)) dirty = true;
+    const wide = dbg ? reach > 0 : mode !== 'play', fp = dbg ? (wide ? dbg.t : dbg.p) : mode === 'map' ? FP.set(orbit.cur.x, ter.at(orbit.cur.x, orbit.cur.z), orbit.cur.z) : pos; forest.nearDist = !wide || reach < 170 ? q.near : 0; if (forest.update(cam, fp, dirty, wide)) dirty = true;
     groundFar.visible = wide && reach > 190; groundNear.visible = !groundFar.visible; under.group.visible = !wide || reach < 150; if (under.group.visible) under.update(fp);
     if (wide) { // whole-campus shadows from afar, a tighter and sharper window as the view comes down
       const k = reach > 560 ? 4 : reach > 330 ? 3 : reach > 190 ? 2 : 1; if (k === 4) shadowAt.set(40, 8, 110); else shadowAt.copy(fp); if (k !== shadowK) { shadowK = k; dirty = true; } if (sky.follow(shadowAt, [0, 110, 190, 320, 500][k], Math.min(q.mapShadow, r.capabilities.maxTextureSize))) dirty = true;
-    } else { shadowK = 0; const ahead = cam.getWorldDirection(new THREE.Vector3()).setY(0).normalize(); if (sky.follow(fp.clone().addScaledVector(ahead, q.r * 0.45), q.r, q.shadow)) dirty = true; }
+    } else { shadowK = 0; const ahead = cam.getWorldDirection(T1).setY(0).normalize(); if (sky.follow(T2.copy(fp).addScaledVector(ahead, q.r * 0.45), q.r, q.shadow)) dirty = true; }
     // the fountain jet animates only when it is on screen and close enough to see
     if (!onMap) { frust.setFromProjectionMatrix(projView.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); jetOn = props.jetUpdate(dt, { frustum: frust, eye: cam.position }); }
     // resolution: lower while moving on slow hardware, full as soon as the map is at rest

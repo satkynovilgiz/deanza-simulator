@@ -89,7 +89,7 @@ const LEAF = new THREE.Color(0.74, 0.84, 0.78), CAP = 420,
 export class Forest {
   group = new THREE.Group(); arch: Arch[]; near: { leaf: THREE.InstancedMesh; wood: THREE.InstancedMesh }[] = []; far!: THREE.InstancedMesh;
   items: { x: number; y: number; z: number; h: number; r: number; a: number; q: number; t: number; g: number }[] = []; nearDist = 60; nearCount = 0; farMat!: THREE.ShaderMaterial;
-  private lp = V(1e9, 0, 0); private lf = V(0, 0, 0); private lm = false; private ln = -1; private shade: THREE.InstancedMesh[] = []; around: THREE.InstancedMesh | null = null; private atlas!: THREE.WebGLRenderTarget;
+  private f = V(0, 0, 1); private lp = V(1e9, 0, 0); private lf = V(0, 0, 0); private lm = false; private ln = -1; private shade: THREE.InstancedMesh[] = []; around: THREE.InstancedMesh | null = null; private atlas!: THREE.WebGLRenderTarget;
 
   constructor(m: Manifest, ter: Terrain, t: Tex, r: THREE.WebGLRenderer, dens: number) {
     this.arch = [conifer(3, 24, 3.6), conifer(11, 20, 3.4),
@@ -184,7 +184,7 @@ export class Forest {
   /** Re-sorts trees into full meshes and billboards when the view has changed enough; true when shadows need a redraw.
    *  `map` keeps every tree as a billboard whatever the camera faces, because the aerial view turns freely. */
   update(cam: THREE.Camera, p: THREE.Vector3, force = false, map = false) {
-    const f = cam.getWorldDirection(new THREE.Vector3()), step = map ? (this.nearDist ? 12 : 1e6) : 2;
+    const f = cam.getWorldDirection(this.f), step = map ? (this.nearDist ? 12 : 1e6) : 2;
     if (!force && this.lm === map && this.ln === this.nearDist && this.lp.distanceToSquared(p) < step * step && (map || this.lf.dot(f) > 0.985)) return false;
     this.lp.copy(p); this.lf.copy(f); this.lm = map; this.ln = this.nearDist;
     const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
