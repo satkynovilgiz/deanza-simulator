@@ -29,7 +29,7 @@ import { buildFurniture } from './world/furniture';
 import { buildProps, FOUNTAIN, signBatch } from './world/props';
 import { grandstand, parking, sports } from './world/site';
 import { crownOf, ViewCache, type Crown, type Solid } from './map3d/viewpoint';
-import { Sky, TIME_NAMES, WEATHER, type TimeKey } from './world/sky';
+import { pacificHours, Sky, TIME_NAMES, WEATHER, type TimeKey } from './world/sky';
 import { Terrain } from './world/terrain';
 import { Forest, SUN, Undergrowth } from './world/trees';
 import { Rain } from './world/rain';
@@ -234,6 +234,8 @@ async function boot() {
   const clockOut = $('#clock-out'), fmtClock = (h: number) => { const H = Math.floor(h), M = Math.round((h - H) * 60); return `${((H + 11) % 12) + 1}:${String(M).padStart(2, '0')} ${H < 12 ? 'AM' : 'PM'}`; };
   const setClock = () => { S.lightMode = 'clock'; const el = sky.setClock(S.clock, S.realSun ? new Date() : undefined); clockOut.textContent = `${fmtClock(S.clock)} · sun ${Math.round(el)}°`; tintFar(); dirty = true; wake(); };
   clockOut.textContent = fmtClock(S.clock);
+  // the real sun right now: today's date and the current Cupertino time (the slider shows it rounded to its 15-minute steps)
+  $('#clock-now').onclick = () => { S.realSun = true; S.clock = Math.round(pacificHours() * 4) / 4; const f = form.elements; (f.namedItem('realSun') as HTMLInputElement).checked = true; (f.namedItem('clock') as HTMLInputElement).value = String(S.clock); setClock(); save(); };
   /** applies a preset without a reload; only multisampling and leaf density wait for the next load */
   const setQuality = (k: Quality) => {
     q = Q[k]; scale = Math.min(devicePixelRatio, q.dpr); under.q = q.under; park.parked.group.visible = furn.bicycles.visible = k !== 'low'; /* parked cars are decoration: off on Low */ dirty = true; scaleT = 0; wake(1);
