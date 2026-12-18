@@ -34,6 +34,7 @@
 <div id="modes" role="group" aria-label="View" hidden><button id="m-map" type="button" aria-pressed="true">Map</button><button id="m-walk" type="button" aria-pressed="false">Walk</button><button id="m-set" type="button" aria-label="Settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></svg></button></div>
 <button id="tourbtn" type="button" hidden>Take a tour</button>
 <button id="classbtn" type="button" aria-haspopup="dialog">Find My Class</button>
+<button id="photo-exit" type="button" hidden>Show interface <kbd>H</kbd></button>
 <section id="classes" role="dialog" aria-labelledby="classes-h" hidden></section>
 <section id="tour" aria-label="Campus tour" hidden><p class="step" id="tstep"></p><h2 id="ttitle"></h2><p id="ttext"></p><p class="fine" id="tsrc"></p>
   <div class="acts"><button type="button" id="tprev">Previous</button><button type="button" id="tpause" aria-pressed="false">Pause</button><button type="button" id="tnext" class="primary">Next</button><button type="button" id="twalk">Explore on foot</button><button type="button" id="texit" aria-label="Exit tour">Exit</button></div></section>
@@ -77,6 +78,7 @@
     <label class="check"><input type="checkbox" name="reducedMotion"> Reduced motion</label>
     <label class="check"><input type="checkbox" name="minimap"> Show minimap</label>
     <label class="check"><input type="checkbox" name="treeMotion"> Trees move in the wind</label>
+    <button type="button" id="p-photo">Photography mode (H)</button>
   </form>
   <details><summary>Controls</summary><p><strong>Map:</strong> drag to move · wheel or pinch to zoom · right-drag, Shift-drag or two fingers to rotate and tilt · arrows or WASD move · Q and E rotate · + and − zoom · / search · N north · M walk.</p><p><strong>Walking:</strong> WASD or arrows move · Shift run · Space jump · B bike · E interact · G wave · V first/third person · M back to the map · R restore position · Esc settings · Mouse wheel zoom. Cycling here is a game mechanic, not guidance about where bikes are allowed on campus.</p></details>
 </dialog>

@@ -108,3 +108,10 @@ body:not([data-mode=map]) #classbtn, .touring #classbtn, .classing #classbtn, .c
 #classes .fine[data-conf=unknown] { color: #8a1f1f; }
 @media (max-width: 720px) { #classbtn { bottom: 184px; } #classes { left: 0; right: 0; bottom: 0; width: auto; max-height: 64dvh; border-radius: 14px 14px 0 0; padding-bottom: calc(12px + env(safe-area-inset-bottom)); } }
 @media (prefers-reduced-motion: reduce) { #classes { scroll-behavior: auto; } }
+
+/* ---- photography mode: nothing but the view and the required attribution */
+.photo :is(#explore, #controls, #modes, #tourbtn, #classbtn, #classes, #scale, #mini, #labels, #hud, #guide, #keys, #touch, #tour) { display: none !important; }
+#photo-exit { position: fixed; z-index: 6; right: var(--side); top: var(--top); min-height: 34px; padding: 0 12px; border: 0; border-radius: 17px; background: #0d1a2699; color: #fff; font-size: 13px; opacity: .35; transition: opacity .2s; }
+#photo-exit:hover, #photo-exit:focus-visible { opacity: 1; } #photo-exit kbd { font: inherit; opacity: .7; }
+@media (prefers-reduced-motion: reduce) { #photo-exit { transition: none; } }
+button.save[aria-pressed=true] { background: #fdf0d5; border-color: #e3c47a; }

@@ -238,8 +238,12 @@ async function boot() {
   window.addEventListener('keydown', (e) => {
     const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName); if (e.ctrlKey || e.metaKey || e.altKey || typing || modal()) return;
     if (e.key === '/' && mode === 'map') { e.preventDefault(); ui.focus(); } else if (e.code === 'KeyN' && mode === 'map') orbit.face(0);
+    else if (e.code === 'KeyH') photo(!document.body.classList.contains('photo'));
     else if (e.code === 'KeyC' && dev.on) { const f = nav.buildingAt(player.pos.x, -player.pos.z), v = cam.position; void navigator.clipboard?.writeText(JSON.stringify({ cam: v.toArray().map((n) => +n.toFixed(2)), orbit: orbit.cur, yaw: +input.yaw.toFixed(3), feature: f?.id ?? null })).then(() => hint('Camera pose copied.'), () => undefined); }
   });
+  /** photography mode: hides every control and label; the data attribution stays, as its licences require */
+  const photo = (on: boolean) => { document.body.classList.toggle('photo', on); $('#photo-exit').hidden = !on; if (on) { ui.choose(null); hint('Photography mode. Press H or use the button to show the interface.', 3); } redraw(); dirty = true; wake(); };
+  $('#photo-exit').onclick = () => photo(false); $('#p-photo').onclick = () => { $<HTMLDialogElement>('#dlg-pause').close(); photo(true); };
   $('#m-map').onclick = toMap; $('#m-walk').onclick = () => walk(null); $('#m-set').onclick = () => show('#dlg-pause'); $('#credits').onclick = () => show('#dlg-credits'); $('#p-look').onclick = look; $('#p-reset').onclick = () => { $<HTMLDialogElement>('#dlg-pause').close(); player.restore(); }; $('#gstop').onclick = clear;
   const overview = (): Pose => ({ ...OVERVIEW, dist: innerWidth < innerHeight ? 1350 : OVERVIEW.dist });
   $('#c-north').onclick = () => orbit.face(0); $('#c-tilt').onclick = () => orbit.face(orbit.cur.az, orbit.cur.tilt > 0.15 ? 0 : 0.9); $('#c-in').onclick = () => orbit.flyTo({ dist: orbit.goal.dist / 1.7 }); $('#c-out').onclick = () => orbit.flyTo({ dist: orbit.goal.dist * 1.7 }); $('#c-home').onclick = () => orbit.flyTo(overview());
