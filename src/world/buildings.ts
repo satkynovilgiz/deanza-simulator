@@ -17,7 +17,9 @@ export type Collider = { t: 'box'; x: number; y: number; z: number; hx: number; 
 export interface Sign { text: string; pos: [number, number, number]; yaw: number; h: number; kind: 'letters' | 'plaque' }
 
 /** buildings repainted at different times are not one identical white: a few close, warm and cool tints, chosen per building and stable */
-const STUCCO_TINT = [0xffffff, 0xfcf6ec, 0xf7f4ee, 0xfffaf1, 0xf4f1ea];
+export const STUCCO_TINT = [0xffffff, 0xfcf6ec, 0xf7f4ee, 0xfffaf1, 0xf4f1ea];
+/** the stucco tint of one building: stable for its id */
+export const stuccoTint = (id: string) => STUCCO_TINT[hash(id) % STUCCO_TINT.length];
 const WOOD = 0x4a2a20, DARK = 0x2b211c, FRAME = 0x2a2320, CAP = 0x3a302a, GREY = 0x9a9a96;
 const V2 = (l: P2[]) => l.map((p) => new THREE.Vector2(...p));
 
@@ -236,7 +238,7 @@ export class CampusBuilder {
   }
   private addInner(b: Building) {
     const r = rng(hash(b.id)); if (b.style === 'canopy') return this.canopy(b); this.slab(b); if (b.style === 'garage') return this.garage(b); if (b.roof === 'hip') return this.hip(b);
-    const P = b.parapet ?? b.top + 0.35, white = b.landmark || /PE|LCW|RSS/.test(b.ref + (b.aliases[0] ?? '').toUpperCase()), wc = b.style === 'modern' ? [0xe9e4da, 0xd8d2c6][hash(b.id) % 2] : b.style === 'trianon' ? 0xffffff : STUCCO_TINT[hash(b.id) % STUCCO_TINT.length];
+    const P = b.parapet ?? b.top + 0.35, white = b.landmark || /PE|LCW|RSS/.test(b.ref + (b.aliases[0] ?? '').toUpperCase()), wc = b.style === 'modern' ? [0xe9e4da, 0xd8d2c6][hash(b.id) % 2] : b.style === 'trianon' ? 0xffffff : stuccoTint(b.id);
     const mlc = b.ref === 'MLC'; const lm = landmarkOverride(b); this.core(b, P, b.name === 'Planetarium' ? 0xe4e3de : roofColour(b.id, white ? 0xd6d3cc : 0x8d8c86), 'stucco', mlc ? 0xe9eaea : b.ref === 'VPAC' ? 0xcf8f68 : wc, lm); if (lm?.dome) this.dome(lm.dome.e, lm.dome.n, lm.dome.sphere, lm.dome.apex, P - 0.1, lm.dome.colour); if (mlc) this.mlcRoof(b); for (const k of b.modules) this.arcade(b, k, r);
     // walls with no arcade in front
     const near = (p: P2) => b.modules.some((k) => { const L = Math.hypot(k.b[0] - k.a[0], k.b[1] - k.a[1]), ux = (k.b[0] - k.a[0]) / L, uy = (k.b[1] - k.a[1]) / L, x = (p[0] - k.a[0]) * ux + (p[1] - k.a[1]) * uy, y = -(p[0] - k.a[0]) * uy + (p[1] - k.a[1]) * ux; return x > -0.5 && x < L + 0.5 && y > -0.5 && y < k.d + 0.6; });
