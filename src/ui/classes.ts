@@ -1,6 +1,6 @@
 import type { Place } from '../nav';
 import type { Located } from '../rooms';
-import { clock12, DAY_NAMES, DAY_SHORT, fit, legs, Schedule, walkMinutes, WALK_SPEED, type ClassEntry } from '../schedule';
+import { clock12, DAY_NAMES, DAY_SHORT, fit, legs, nextClass, Schedule, walkMinutes, WALK_SPEED, whenText, type ClassEntry } from '../schedule';
 
 /** what the panel needs from the map; the panel itself knows nothing about 3D */
 export interface ClassHost {
@@ -37,6 +37,9 @@ export class ClassesPanel {
     const tabs = el('div', 'tabs'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Show');
     for (const [k, t] of [['today', 'Today'], ['week', 'Week']] as const) { const b = btn(t); b.setAttribute('aria-pressed', String(this.view === k)); b.onclick = () => { this.view = k; this.render(); }; tabs.append(b); }
     const add = btn('Add class', 'primary'); add.onclick = () => { this.editing = 'new'; this.render(); }; tabs.append(add); r.append(tabs);
+    // the next class, from this device's clock, with a one-tap way to find it
+    const nx = nextClass(this.sched, this.now());
+    if (nx) { const n = el('div', 'next'), loc = this.place(nx.entry); n.append(el('span', '', 'Next: '), el('strong', '', nx.entry.course), ` ${whenText(nx)}${loc.place ? ` · ${loc.place.name}` : ''}`); if (loc.place) { const s = btn('Show', 'small', `Show ${nx.entry.course} on the map`); s.onclick = () => this.host.show(loc.place!); n.append(' ', s); } r.append(n); }
     const list = el('div', 'list');
     if (!this.sched.items.length) list.append(el('p', 'empty', 'Add your classes to find each room’s building, see routes between them and check passing periods.'));
     else if (this.view === 'today') { const d = this.now().getDay(), items = this.sched.day(d); list.append(el('h3', '', `Today, ${DAY_NAMES[d]}`)); if (items.length) this.dayList(list, items); else { const next = [1, 2, 3, 4, 5, 6, 7].map((k) => (d + k) % 7).find((k) => this.sched.day(k).length); list.append(el('p', 'empty', next === undefined ? 'No classes today.' : `No classes today. Next: ${DAY_NAMES[next]}.`)); } }
