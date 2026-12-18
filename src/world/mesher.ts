@@ -9,9 +9,11 @@ export class Mesher {
   cell = 260; bufs = new Map<string, Buf>();
   /** while set, geometry goes into separate meshes that are hidden from far away (mullions, tile ends, rails) */
   detail = false;
+  /** while set, geometry is kept apart under this id (a landmark that a loaded model can replace) */
+  group = '';
   constructor(private cells = true) {}
   private buf(m: Mat, x: number, z: number) {
-    const k = (this.cells ? `${m}|${Math.floor(x / this.cell)}|${Math.floor(z / this.cell)}` : m) + (this.detail ? '|d' : ''); let b = this.bufs.get(k);
+    const k = (this.cells ? `${m}|${Math.floor(x / this.cell)}|${Math.floor(z / this.cell)}` : m) + (this.group ? `|g:${this.group}` : '') + (this.detail ? '|d' : ''); let b = this.bufs.get(k);
     if (!b) this.bufs.set(k, (b = new Buf())); return b;
   }
   /** planar polygon fan / triangulated; pts counter-clockwise seen from the front. uv in metres along the plane. */
@@ -38,7 +40,7 @@ export class Mesher {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3)); geo.setIndex(b.i);
-      const name = k.split('|')[0] as Mat, me = new THREE.Mesh(geo, mats[name]); me.castShadow = name !== 'glass' && name !== 'slats' && name !== 'panel'; me.receiveShadow = true; me.matrixAutoUpdate = false; me.name = k; me.userData.detail = k.endsWith('|d'); geo.computeBoundingSphere(); g.add(me);
+      const name = k.split('|')[0] as Mat, me = new THREE.Mesh(geo, mats[name]); me.castShadow = name !== 'glass' && name !== 'slats' && name !== 'panel'; me.receiveShadow = true; me.matrixAutoUpdate = false; me.name = k; me.userData.detail = k.endsWith('|d'); me.userData.group = /\|g:([^|]+)/.exec(k)?.[1] ?? ''; geo.computeBoundingSphere(); g.add(me);
     }
     this.bufs.clear(); return g;
   }
