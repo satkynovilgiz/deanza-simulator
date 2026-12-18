@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { Mat } from './mesher';
 import type { Manifest } from './data';
 import { AERIAL_GRADE, around } from './context';
-import { macroVariation, PBR_FILES } from './pbr';
+import { macroVariation, PBR, PBR_FILES } from './pbr';
+const PBR_UV = { timber: 1 / PBR.timber.size, metal: 1 / PBR.aluminium.size };
 export interface Tex { [k: string]: THREE.Texture }
 export const FILES = [...new Set(['stucco', 'stucco_n', 'tile', 'tile_n', 'paver', 'concrete', 'asphalt', 'grass', 'mulch', 'slats', 'bark', 'leaf_broad', 'leaf_small', 'needle', ...PBR_FILES])];
 export async function loadTextures(base: string, aniso: number, done: () => void): Promise<Tex> {
@@ -64,6 +65,9 @@ export function buildingMaterials(t: Tex): Record<Mat, THREE.MeshStandardMateria
     glass: litWindows(new THREE.MeshStandardMaterial({ color: 0x07090a, roughness: 0.06, metalness: 0, envMapIntensity: 0.95 })),
     slats: new THREE.MeshStandardMaterial({ color: new THREE.Color(1.9, 1.85, 1.8), map: t.slats, roughness: 0.85, vertexColors: true }),
     panel: new THREE.MeshStandardMaterial({ color: 0x1c2f4d, roughness: 0.22, metalness: 0.35, envMapIntensity: 0.9 }),
+    // street furniture: wood grain at 1 m per repeat and painted or bare metal, both tinted by vertex colour (mesher UVs are in metres)
+    timber: new THREE.MeshStandardMaterial({ map: rep(t.timber, PBR_UV.timber), normalMap: rep(t.timber_n, PBR_UV.timber), normalScale: new THREE.Vector2(0.4, 0.4), roughnessMap: rep(t.timber_r, PBR_UV.timber), roughness: 1, vertexColors: true }),
+    metal: new THREE.MeshStandardMaterial({ roughnessMap: rep(t.aluminium_r, PBR_UV.metal), roughness: 0.9, metalness: 0.55, envMapIntensity: 0.8, vertexColors: true }),
     concrete: macroVariation(new THREE.MeshStandardMaterial({ map: rep(t.concrete, 1 / 3), normalMap: rep(t.concrete_n, 1 / 3), normalScale: new THREE.Vector2(0.35, 0.35), roughnessMap: rep(t.concrete_r, 1 / 3), roughness: 1, vertexColors: true }), 0.08),
   };
 }
