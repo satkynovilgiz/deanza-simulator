@@ -39,6 +39,15 @@ const VIEWS = [
   { name: '29-fountain-night', eye: [-2, 4.2, 9], look: [6, 0.6, -6], time: 'night' },
   { name: '30-planetarium-east', at: 'Planetarium', dist: 75, az: 270, tilt: 74 },
   { name: '31-kirsch', at: 'Kirsch Center', dist: 120, az: 160, tilt: 64 },
+  // Phase 5 additions
+  { name: '32-bike-rack', eye: [15.5, 1.7, -43.5], look: [9.4, 0.4, -48.2] },
+  { name: '33-cars-close', eye: [232, 2.2, -160], look: [250, 0.6, -178] },
+  { name: '34-rain', x: 2, z: -4, dist: 260, az: 300, tilt: 62, weather: 'rain' },
+  { name: '35-rain-street', eye: [12, 1.6, -9], look: [-14, 3, -4], weather: 'rain' },
+  { name: '36-morning-fog', x: 2, z: -4, dist: 260, az: 300, tilt: 62, weather: 'fog' },
+  { name: '37-overcast', eye: [9, 1.7, -1], look: [-22, 5, -5], weather: 'overcast' },
+  { name: '38-partly-cloudy', eye: [-14, 2.2, 16], look: [8, 6, -6], weather: 'partly' },
+  { name: '39-clock-0715', x: 2, z: -4, dist: 260, az: 300, tilt: 62, clock: 7.25 },
 ].filter((v) => !only.length || only.some((o) => v.name.includes(o)));
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const open = async (phone) => {
@@ -53,6 +62,7 @@ for (const v of VIEWS) {
   if (v.phone) { const m = await open(true); await settle(m); await snap(m, v.name); await m.context().close(); console.log(v.name); continue; }
   const time = v.time ?? 'afternoon', ok = await p.evaluate((t) => { try { __sim.setTime(t); return __sim.sky.key === undefined || __sim.sky.key === t; } catch { return false; } }, time);
   if (!ok) { console.log(v.name, `time "${time}" is not available`); await p.evaluate(() => __sim.setTime('afternoon')); continue; }
+  if (v.weather || v.clock) { const has = await p.evaluate(([w, c]) => { if (!__sim.setWeather) return false; __sim.setWeather(w ?? 'clear'); if (c) __sim.setClock(c); return true; }, [v.weather, v.clock]); if (!has) { console.log(v.name, 'weather and clock are not available'); continue; } }
   if (v.select) { if (v.from) { await p.evaluate(([f, D]) => { __sim.ui.reset(); __sim.view(null); __sim.orbit.jump({ x: f.x, z: f.z, dist: f.dist, az: f.az * D, tilt: f.tilt * D }); }, [v.from, D]); await settle(p); } await p.evaluate((n) => { __sim.view(null); __sim.ui.choose(__sim.nav.search(n)[0].place); }, v.select); await p.waitForTimeout(3500); await settle(p); }
   else if (v.walk) { await p.evaluate(() => { __sim.ui.reset(); __sim.view(null); __sim.walk(); }); await p.waitForFunction(() => __sim.mode === 'play', null, { timeout: 20000 }); await p.waitForTimeout(1500); }
   else if (v.eye) await p.evaluate(([e, l]) => { __sim.ui.reset(); __sim.view(e, l); }, [v.eye, v.look]);
@@ -61,5 +71,6 @@ for (const v of VIEWS) {
   console.log(v.name, await p.evaluate(() => { const i = __sim.r.info.render; return `calls ${i.calls} tris ${i.triangles}`; }));
   if (v.walk) { await p.evaluate(() => __sim.toMap()); await p.waitForFunction(() => __sim.mode === 'map', null, { timeout: 20000 }); }
   if (v.select) await p.evaluate(() => __sim.ui.reset());
+  if (v.weather || v.clock) await p.evaluate(() => { __sim.setWeather('clear'); __sim.setTime('afternoon'); });
 }
 await b.close();

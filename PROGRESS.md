@@ -2,6 +2,23 @@
 
 Last updated 2026-12-15. Spec: `DE-ANZA-SIMULATOR.md`. Phase 4 details: `docs/phase-4-realism.md`. Phase 3: `docs/visual-quality.md`.
 
+## Phase 5 checklist (started 2026-12-17)
+Statuses: Completed · Partially completed · Blocked · Not started · Not verified. Details: `docs/phase-5-report.md`.
+
+| # | Task | Status | Notes |
+|---|---|---|---|
+| 1 | Bugs and performance | Completed | Search test fixed (the match was off screen, not slow); signs batched, about 250 → 140 draw calls |
+| 2 | Landmark models | Partially completed | Library GLB with LOD0/LOD1/collision and a reproducible export. The other ten are blocked on reference photos |
+| 3 | Material system | Not started | |
+| 4 | Vegetation | Not started | |
+| 5 | Parking and vehicles | Not started | |
+| 6 | Furniture and fountain | Not started | |
+| 7 | Surroundings | Not started | |
+| 8 | Lighting and weather | Not started | |
+| 9 | Map interface | Not started | |
+| 10 | First-person exploration | Not started | |
+| 11 | Find My Class | Not started | |
+
 ## Where it stands
 The 3D map is the main experience; walking is the second mode.
 

@@ -9,16 +9,39 @@ import { wind } from './materials';
 export const FOUNTAIN = { e: 2.0, n: 4.0 }, FLAGPOLE = { e: 23.7, n: -2.7 };
 export interface Props { group: THREE.Group; update(dt: number): void; /** jet animation that skips work when it cannot be seen */ jetUpdate(dt: number, view?: { frustum: THREE.Frustum; eye: THREE.Vector3 }): boolean; labels: { text: string; x: number; y: number; z: number }[] }
 
-export function signMesh(s: Sign) {
+/** draws one sign at 128 px per sign height: raised letters on a transparent ground, or a green plaque with a cream border */
+function signCanvas(s: Sign) {
   const letters = s.kind === 'letters', c = document.createElement('canvas'), x = c.getContext('2d')!, font = `${letters ? 700 : 600} 92px ${letters ? 'Georgia, serif' : 'Arial, sans-serif'}`, sp = letters ? 14 : 2;
   x.font = font; const w = [...s.text].reduce((a, ch) => a + x.measureText(ch).width + sp, 0); c.width = Math.ceil(w + (letters ? 8 : 60)); c.height = 128;
   const g = c.getContext('2d')!; g.font = font;
   if (!letters) { g.fillStyle = '#1f4a39'; g.fillRect(0, 0, c.width, 128); g.strokeStyle = '#d9d2bd'; g.lineWidth = 5; g.strokeRect(7, 7, c.width - 14, 114); }
   g.textBaseline = 'middle'; g.fillStyle = letters ? '#3b3530' : '#f3eedd'; let px = letters ? 4 : 30;
   for (const ch of s.text) { g.fillText(ch, px, 66); px += g.measureText(ch).width + sp; }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  const h = s.h * 1.35, m = new THREE.Mesh(new THREE.PlaneGeometry((h * c.width) / 128, h), new THREE.MeshStandardMaterial({ map: t, transparent: letters, alphaTest: letters ? 0.25 : 0, roughness: 0.8 }));
-  m.position.set(...s.pos); m.rotation.y = s.yaw; m.receiveShadow = true; return m;
+  return c;
+}
+
+/** Packs rectangles of a fixed height into rows of width `W`; returns the top-left corner of each and the total height. Exported for tests. */
+export function packRows(widths: number[], W: number, rowH: number, pad: number) {
+  const at: [number, number][] = []; let x = 0, y = 0;
+  for (const w of widths) { const ww = Math.min(W, w + pad * 2); if (x + ww > W) { x = 0; y += rowH + pad * 2; } at.push([x + pad, y + pad]); x += ww; }
+  return { at, height: y + rowH + pad * 2 };
+}
+
+/** Every building sign in one texture atlas and one mesh: two draw calls (cut-out letters, opaque plaques) instead of one mesh, material and texture per sign. */
+export function signBatch(signs: Sign[]) {
+  const cs = signs.map(signCanvas), W = 4096, pad = 6, { at, height } = packRows(cs.map((c) => Math.min(c.width, W - pad * 2)), W, 128, pad), H = THREE.MathUtils.ceilPowerOfTwo(height);
+  const atlas = document.createElement('canvas'); atlas.width = W; atlas.height = H; const g = atlas.getContext('2d')!; cs.forEach((c, i) => g.drawImage(c, at[i][0], at[i][1], Math.min(c.width, W - pad * 2), 128));
+  const t = new THREE.CanvasTexture(atlas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.flipY = false;
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: Record<Sign['kind'], number[]> = { letters: [], plaque: [] };
+  signs.forEach((s, i) => {
+    const h = s.h * 1.35, cw = Math.min(cs[i].width, W - pad * 2), w = (h * cw) / 128, c = Math.cos(s.yaw), sn = Math.sin(s.yaw), k = pos.length / 3, [u0, v0] = at[i];
+    for (const [x, y] of [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]]) { pos.push(s.pos[0] + x * c, s.pos[1] + y, s.pos[2] - x * sn); nor.push(sn, 0, c); }
+    uv.push(u0 / W, (v0 + 128) / H, (u0 + cw) / W, (v0 + 128) / H, (u0 + cw) / W, v0 / H, u0 / W, v0 / H); idx[s.kind].push(k, k + 1, k + 2, k, k + 2, k + 3);
+  });
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex([...idx.letters, ...idx.plaque]); geo.addGroup(0, idx.letters.length, 0); geo.addGroup(idx.letters.length, idx.plaque.length, 1); geo.computeBoundingSphere();
+  const mesh = new THREE.Mesh(geo, [new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.25, roughness: 0.8 }), new THREE.MeshStandardMaterial({ map: t, roughness: 0.8 })]);
+  mesh.name = 'signs'; mesh.receiveShadow = true; return mesh;
 }
 
 const ring = (e: number, n: number, r: number, k: number): P2[] => Array.from({ length: k }, (_, i) => { const q = (i / k) * Math.PI * 2; return [e + Math.cos(q) * r, n + Math.sin(q) * r]; });

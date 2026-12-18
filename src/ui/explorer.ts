@@ -17,7 +17,7 @@ export interface MapHost {
   from: string;
 }
 
-const RECENT = 'deanza.recent.v1';
+const RECENT = 'deanza.recent.v1', SAVED = 'deanza.saved.v1';
 /** Search box, results and place card: one set of controls shared by the 3D map and the 2D fallback. */
 export class Explorer {
   private q = $<HTMLInputElement>('#q'); private list = $<HTMLUListElement>('#results'); private card = $('#place'); private clearB = $<HTMLButtonElement>('#qclear'); private items: { p: Place; note: string }[] = []; private i = -1; private kind: Kind | null = null; private chips = new Map<Kind, HTMLButtonElement>(); private avoid = false; selected: Place | null = null;
@@ -38,8 +38,12 @@ export class Explorer {
   /** the last few places chosen from search, kept only in this browser */
   private recent(): Place[] { try { const s: unknown = JSON.parse(localStorage.getItem(RECENT) ?? '[]'); return Array.isArray(s) ? s.map((x) => (typeof x === 'string' ? this.nav.bySlug(x) : null)).filter((p): p is Place => !!p).slice(0, 5) : []; } catch { return []; } }
   private remember(p: Place) { try { const k = this.nav.slugOf(p); localStorage.setItem(RECENT, JSON.stringify([k, ...this.recent().map((x) => this.nav.slugOf(x)).filter((x) => x !== k)].slice(0, 5))); } catch { /* storage unavailable */ } }
+  /** places the student saved, kept in this browser only */
+  saved(): Place[] { try { const s: unknown = JSON.parse(localStorage.getItem(SAVED) ?? '[]'); return Array.isArray(s) ? s.map((x) => (typeof x === 'string' ? this.nav.bySlug(x) : null)).filter((p): p is Place => !!p) : []; } catch { return []; } }
+  isSaved(p: Place) { const k = this.nav.slugOf(p); return this.saved().some((x) => this.nav.slugOf(x) === k); }
+  toggleSaved(p: Place) { const k = this.nav.slugOf(p), cur = this.saved().map((x) => this.nav.slugOf(x)), next = cur.includes(k) ? cur.filter((x) => x !== k) : [k, ...cur].slice(0, 20); try { localStorage.setItem(SAVED, JSON.stringify(next)); } catch { /* storage unavailable: nothing to keep */ } return next.includes(k); }
   private showRecent() {
-    const r = this.recent(); if (!r.length) return; this.render(r.map((p) => ({ p, note: 'Recent' })), false, false);
+    const sv = this.saved(), r = this.recent().filter((p) => !sv.includes(p)); if (!r.length && !sv.length) return; this.render([...sv.map((p) => ({ p, note: 'Saved' })), ...r.map((p) => ({ p, note: 'Recent' }))], false, false); if (!r.length) return;
     const li = el('li', 'none'), c = el('button', 'clear-recent', 'Clear recent searches'); c.type = 'button'; c.onclick = () => { try { localStorage.removeItem(RECENT); } catch { /* ignore */ } this.render([]); this.q.focus(); }; li.append(c); this.list.append(li);
   }
   private render(items: { p: Place; note: string }[], frame = false, light = true) {
@@ -64,6 +68,8 @@ export class Explorer {
       try { if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ title: `${p.name} · De Anza campus map`, url }); return; } await navigator.clipboard.writeText(url); sh.textContent = 'Link copied'; setTimeout(() => (sh.textContent = 'Share'), 2000); }
       catch { out.replaceChildren(el('p', 'fine', url)); }
     }; acts.append(sh);
+    // save: a local favourite, listed above recent searches
+    const sv = el('button', 'save'); sv.type = 'button'; const paint = (on: boolean) => { sv.textContent = on ? 'Saved' : 'Save'; sv.setAttribute('aria-pressed', String(on)); }; paint(this.isSaved(p)); sv.onclick = () => paint(this.toggleSaved(p)); acts.append(sv);
     if (this.host.walk) { const w = el('button', '', 'Walk here'); w.type = 'button'; w.id = 'walkhere'; w.onclick = () => this.host.walk!(p); acts.append(w); }
     const route = () => {
       const r = this.host.directions(p, this.avoid), label = el('label', 'check'), box = el('input'); box.type = 'checkbox'; box.checked = this.avoid; box.onchange = () => { this.avoid = box.checked; route(); }; label.append(box, 'Avoid mapped steps'); out.replaceChildren();
@@ -71,7 +77,7 @@ export class Explorer {
       out.append(label, el('p', 'fine', 'Step-free access is not verified.')); if (this.host.walk) { const s = el('button', 'primary', 'Start walking'); s.type = 'button'; s.id = 'startroute'; s.onclick = () => this.host.walk!(null); out.append(s); }
     }; dir.onclick = route; c.append(acts, out);
     if (f.services.length) { const ul = el('ul', 'svc'); f.services.forEach((s) => ul.append(el('li', '', s))); c.append(el('h3', '', 'On the college map'), ul); }
-    const dl = el('dl'), row = (a: string, v: string) => { dl.append(el('dt', '', a), el('dd', '', v)); }; row('Height', f.heightMeasured ? `${f.heightM.toFixed(1)} m, measured by lidar in 2020` : `About ${f.heightM.toFixed(0)} m, estimated`); row('Footprint', `${Math.round(f.areaM2 / 10) * 10} m²`); row('Exterior', f.exterior); c.append(dl);
+    const dl = el('dl'), row = (a: string, v: string) => { dl.append(el('dt', '', a), el('dd', '', v)); }; row('Height', f.heightMeasured ? `${f.heightM.toFixed(1)} m, measured by lidar in 2020` : `About ${f.heightM.toFixed(0)} m, estimated`); row('Footprint', `${Math.round(f.areaM2 / 10) * 10} m²`); row('Entrance', this.nav.verified(p) ? 'Documented; directions end there' : 'Not documented; directions end at the nearest mapped path'); row('Exterior', f.exterior); c.append(dl);
     c.append(el('p', 'fine', `${f.services.length ? `Services: ${SOURCE}. ` : ''}Hours and room locations are not included.`)); c.scrollTop = 0;
   }
 }

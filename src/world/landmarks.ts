@@ -25,11 +25,16 @@ function planetariumDome(b: Building): LandmarkOverride['dome'] {
   return { e: u[0], n: u[1], sphere: 7.6, apex: b.top + u[4], colour: 0x37b1d8 };
 }
 
+/** bumped whenever tools/landmarks/export.ts changes what it writes; the loader checks it so an old file is never paired with new code */
+export const MODEL_VERSION = 1;
+
 export function landmarkOverride(b: Building): LandmarkOverride | null {
   if (b.official === 'Fujitsu Planetarium' || b.name === 'Planetarium') {
     const dome = planetariumDome(b);
     return { id: b.id, name: 'Fujitsu Planetarium', evidence: 'Dome from lidar and the college aerial photo; walls and arcades from the aerial', appearance: dome ? 'source-supported' : 'estimated', dome, absorbUnits: (u) => !!dome && Math.hypot(u[0] - dome.e, u[1] - dome.n) < 4 };
   }
+  // Library: front from the reference photo (six bays, five risers, slat screens, barrel-tile lean-to, ribbed outer bays); footprint, floor and steps from OSM and lidar
+  if (b.landmark === 'library') return { id: b.id, name: 'Library (A. Robert DeHart Learning Center)', evidence: 'Front colonnade, tile roof, slat screens, glazed bays and steps from the reference photo Dehartlearningcenter.jpg (undated); footprint, floor, parapet and steps from OSM and the 2020 lidar; sides and rear are generic', appearance: 'source-supported', glb: { url: 'models/library.glb', near: 420 } };
   return null;
 }
 

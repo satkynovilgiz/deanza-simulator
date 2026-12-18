@@ -3,6 +3,7 @@ import { fine, Frame, Mesher } from './mesher';
 import { hash, pointInPoly, rng, type Building, type P2 } from './data';
 import roofs from '../../data/overrides/roofs.json';
 import { capRadius, landmarkOverride, type LandmarkOverride } from './landmarks';
+import { barrelRoof, curtainWall, handrail, pier, rooftopUnit, slatScreen } from './kit';
 
 /** roof colour measured from the NAIP aerial (tools/build_context.py) */
 const ROOF: Record<string, string> = roofs, roofColour = (id: string, fallback: number) => {
@@ -15,11 +16,16 @@ const ROOF: Record<string, string> = roofs, roofColour = (id: string, fallback: 
 export type Collider = { t: 'box'; x: number; y: number; z: number; hx: number; hy: number; hz: number; yaw: number } | { t: 'tri'; v: number[]; i: number[] };
 export interface Sign { text: string; pos: [number, number, number]; yaw: number; h: number; kind: 'letters' | 'plaque' }
 
+/** buildings repainted at different times are not one identical white: a few close, warm and cool tints, chosen per building and stable */
+const STUCCO_TINT = [0xffffff, 0xfcf6ec, 0xf7f4ee, 0xfffaf1, 0xf4f1ea];
 const WOOD = 0x4a2a20, DARK = 0x2b211c, FRAME = 0x2a2320, CAP = 0x3a302a, GREY = 0x9a9a96;
 const V2 = (l: P2[]) => l.map((p) => new THREE.Vector2(...p));
 
 export class CampusBuilder {
   m = new Mesher(); colliders: Collider[] = []; signs: Sign[] = []; doors: { id: string; pos: [number, number] }[] = [];
+  /** detailed landmark parts from kit.ts instead of the light procedural ones; used by the GLB export (tools/landmarks) */
+  kit = false;
+  constructor(m?: Mesher) { if (m) this.m = m; }
 
   box(f: Frame, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) {
     const c = f.w((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
@@ -76,14 +82,15 @@ export class CampusBuilder {
       });
       this.flat(poly, holes, roof, 'plain', roofCol);
     });
-    for (const u of b.units) { if (lm?.absorbUnits?.(u)) continue; const f = new Frame(this.m, [u[0], u[1]], 1, 0); f.box('plain', -u[2] / 2, u[2] / 2, -u[3] / 2, u[3] / 2, b.top - 0.1, b.top + u[4], 0xb4b6b4); }
+    for (const u of b.units) { if (lm?.absorbUnits?.(u)) continue; const f = new Frame(this.m, [u[0], u[1]], 1, 0); if (this.kit) rooftopUnit(f, u[2], u[3], b.top - 0.1, u[4] + 0.1); else f.box('plain', -u[2] / 2, u[2] / 2, -u[3] / 2, u[3] / 2, b.top - 0.1, b.top + u[4], 0xb4b6b4); }
   }
   /** covered walkway with mission-tile lean-to roof, columns, timber slats and end walls */
   arcade(b: Building, k: Building['modules'][0], r: () => number) {
     const f = Frame.edge(this.m, k.a, k.b), L = Math.hypot(k.b[0] - k.a[0], k.b[1] - k.a[1]), d = k.d, z = b.floor, sl = (k.ridge - k.eave) / d, lib = b.landmark === 'library';
     const east = f.uy > 0.95, north = f.ux < -0.95, front = lib && east && L > 20, tall = k.eave - z > 5, zt = (y: number) => k.eave + sl * y;
     // tiles
-    const ov = 0.42, len = (y: number) => (Math.hypot(1, sl) * (y + ov)) / 2.4, n0 = 0.12;
+    const ov = 0.42, len = (y: number) => (Math.hypot(1, sl) * (y + ov)) / 2.4, n0 = 0.12, kit = this.kit && front;
+    if (kit) barrelRoof(f, 0, L, -ov, d, (y) => zt(y) + n0); else {
     f.quad('tile', [0, -ov, zt(-ov) + n0], [L, -ov, zt(-ov) + n0], [L, d, zt(d) + n0], [0, d, zt(d) + n0], 0xffffff, [[0, 0], [L / 2.4, 0], [L / 2.4, len(d)], [0, len(d)]]);
     f.quad('plain', [L, -ov, zt(-ov)], [0, -ov, zt(-ov)], [0, d, zt(d)], [L, d, zt(d)], 0x5a3a2c); f.quad('plain', [0, -ov, zt(-ov) - 0.1], [L, -ov, zt(-ov) - 0.1], [L, -ov, zt(-ov) + 0.1], [0, -ov, zt(-ov) + 0.1], DARK);
     fine(this.m, () => { for (let x = 0.15; x < L - 0.1; x += 0.3) { // barrel ends give the eave its scalloped edge
@@ -91,7 +98,7 @@ export class CampusBuilder {
       const pt = (q: number, y: number): [number, number, number] => [x + Math.cos(q) * R, y, zt(y) + n0 - 0.03 + Math.sin(q) * R * 1.15];
       for (let i = 0; i < 3; i++) f.quad('tile', pt(a[i], y0), pt(a[i + 1], y0), pt(a[i + 1], y1), pt(a[i], y1), 0xe8dcd4, uv);
       f.quad('plain', pt(a[0], y0), pt(a[3], y0), pt(a[2], y0), pt(a[1], y0), 0x5b2f22);
-    } });
+    } }); }
     // end walls
     const prof = (arch: boolean, flare: number): [number, number][] => {
       const p: [number, number][] = [[-0.22 - flare, z - 0.4]];
@@ -106,8 +113,9 @@ export class CampusBuilder {
     // columns, beam and slat screens
     const n = Math.max(1, front ? 6 : Math.round(L / (tall ? 4.4 : 4.1))), bay = L / n, cw = 0.21, deanza = b.style === 'deanza', h = tall ? 1.15 : 0.8;
     f.box('plain', 0.3, L - 0.3, 0.08, 0.34, k.eave - 0.22, k.eave - 0.02, WOOD, { bottom: true });
-    for (let i = 1; i < n; i++) { const x = i * bay; f.box('stucco', x - cw, x + cw, -0.04, 0.42, z - 0.3, k.eave - 0.05, 0xffffff, { ao: 0.82 }); this.box(f, x - cw, x + cw, -0.04, 0.42, z - 0.5, k.eave); }
-    if (deanza) fine(this.m, () => { for (let i = 0; i < n; i++) {
+    for (let i = 1; i < n; i++) { const x = i * bay; if (kit) pier(f, x, cw, -0.04, 0.42, z - 0.3, k.eave - 0.05); else f.box('stucco', x - cw, x + cw, -0.04, 0.42, z - 0.3, k.eave - 0.05, 0xffffff, { ao: 0.82 }); this.box(f, x - cw, x + cw, -0.04, 0.42, z - 0.5, k.eave); }
+    if (kit) for (let i = 0; i < n; i++) slatScreen(f, i * bay + (i ? cw : 0.4), (i + 1) * bay - (i < n - 1 ? cw : 0.4), 0.16, k.eave - 0.2 - h, k.eave - 0.2);
+    else if (deanza) fine(this.m, () => { for (let i = 0; i < n; i++) {
       const x0 = i * bay + (i ? cw : 0.4), x1 = (i + 1) * bay - (i < n - 1 ? cw : 0.4), t = k.eave - 0.2, u = (x1 - x0) / 1.2, uv: [number, number][] = [[0, 0], [u, 0], [u, 1], [0, 1]];
       f.quad('slats', [x0, 0.16, t - h], [x1, 0.16, t - h], [x1, 0.16, t], [x0, 0.16, t], 0xffffff, uv); f.quad('slats', [x1, 0.26, t - h], [x0, 0.26, t - h], [x0, 0.26, t], [x1, 0.26, t], 0x999999, uv); f.quad('plain', [x0, 0.26, t - h], [x1, 0.26, t - h], [x1, 0.16, t - h], [x0, 0.16, t - h], DARK);
     } });
@@ -117,6 +125,7 @@ export class CampusBuilder {
       const x0 = i * bay + 0.55, x1 = (i + 1) * bay - 0.55; if (x1 - x0 < 1) continue; const q = r();
       if (front) {
         if (i === 0 || i === 5) { this.ribbed(f, x0, x1, d, z + 0.02, z + 2.7); this.ribbed(f, x0, x1, d, z + 3.5, top); }
+        else if (kit) curtainWall(f, x0 - 0.1, x1 + 0.1, d, z, top, { cols: 3, transom: z + 2.45, doors: i === 1 || i === 4 ? [1] : [] });
         else { this.glazing(f, x0 - 0.1, x1 + 0.1, d, z, top, { cols: 3, transom: z + 2.45, door: i === 1 || i === 4, trim: null }); }
         continue;
       }
@@ -140,7 +149,9 @@ export class CampusBuilder {
     for (const s of [-1, 1]) {
       const a = c + s * w, e = c + s * 11.4, x0 = Math.min(a, e), x1 = Math.max(a, e); f.box('stucco', x0, x1, y0 - 0.25, y0, z - 1.4, z + 0.55, 0xf6f0e6, { ao: 0.85 }); this.box(f, x0, x1, y0 - 0.25, y0, z - 1.4, z + 0.55);
       const cx = a + s * 0.15; f.box('stucco', cx - 0.15, cx + 0.15, y0 - run * 5, y0, z - 1.4, z + 0.05, 0xf6f0e6); this.box(f, cx - 0.15, cx + 0.15, y0 - run * 5, y0, z - 1.4, z + 0.05);
-      fine(this.m, () => { for (const [q, h] of [[0.1, 0.95], [run * 5, 0.95 - rise * 4.2]]) f.box('plain', cx - 0.025, cx + 0.025, y0 - q - 0.05, y0 - q, z + 0.0 - (q > 1 ? 0.75 : 0), z + h, 0x1c1c1e);
+      // photo: a metal rail down each end of the flight (the lamp standards beside the steps are props, see props.ts)
+      if (this.kit) { const rx = cx + s * 0.32; handrail(f, [[rx, y0 + 0.1, z], [rx, y0 - run * 5 - 0.25, z - rise * 5]], { post: 0.9 }); }
+      else fine(this.m, () => { for (const [q, h] of [[0.1, 0.95], [run * 5, 0.95 - rise * 4.2]]) f.box('plain', cx - 0.025, cx + 0.025, y0 - q - 0.05, y0 - q, z + 0.0 - (q > 1 ? 0.75 : 0), z + h, 0x1c1c1e);
       f.quad('plain', [cx - 0.03, y0 - run * 5, z + 0.95 - rise * 4.2], [cx + 0.03, y0 - run * 5, z + 0.95 - rise * 4.2], [cx + 0.03, y0, z + 0.98], [cx - 0.03, y0, z + 0.98], 0x1c1c1e); });
     }
   }
@@ -220,8 +231,12 @@ export class CampusBuilder {
     o.forEach((p, i) => { const q = o[(i + 1) % o.length]; this.m.poly('plain', [f(p, z - 0.2), f(q, z - 0.2), f(q, z + 2.4), f(p, z + 2.4)], 0xa8402f); }); this.flat(o, [], z + 2.4, 'plain', 0xe4e6e8);
   }
   add(b: Building) {
+    // a landmark with a model of its own is kept in separate meshes, so the model can replace exactly this building and nothing else
+    const was = this.m.group; if (landmarkOverride(b)?.glb) this.m.group = b.id; try { this.addInner(b); } finally { this.m.group = was; }
+  }
+  private addInner(b: Building) {
     const r = rng(hash(b.id)); if (b.style === 'canopy') return this.canopy(b); this.slab(b); if (b.style === 'garage') return this.garage(b); if (b.roof === 'hip') return this.hip(b);
-    const P = b.parapet ?? b.top + 0.35, white = b.landmark || /PE|LCW|RSS/.test(b.ref + (b.aliases[0] ?? '').toUpperCase()), wc = b.style === 'modern' ? [0xe9e4da, 0xd8d2c6][hash(b.id) % 2] : b.style === 'trianon' ? 0xffffff : 0xffffff;
+    const P = b.parapet ?? b.top + 0.35, white = b.landmark || /PE|LCW|RSS/.test(b.ref + (b.aliases[0] ?? '').toUpperCase()), wc = b.style === 'modern' ? [0xe9e4da, 0xd8d2c6][hash(b.id) % 2] : b.style === 'trianon' ? 0xffffff : STUCCO_TINT[hash(b.id) % STUCCO_TINT.length];
     const mlc = b.ref === 'MLC'; const lm = landmarkOverride(b); this.core(b, P, b.name === 'Planetarium' ? 0xe4e3de : roofColour(b.id, white ? 0xd6d3cc : 0x8d8c86), 'stucco', mlc ? 0xe9eaea : b.ref === 'VPAC' ? 0xcf8f68 : wc, lm); if (lm?.dome) this.dome(lm.dome.e, lm.dome.n, lm.dome.sphere, lm.dome.apex, P - 0.1, lm.dome.colour); if (mlc) this.mlcRoof(b); for (const k of b.modules) this.arcade(b, k, r);
     // walls with no arcade in front
     const near = (p: P2) => b.modules.some((k) => { const L = Math.hypot(k.b[0] - k.a[0], k.b[1] - k.a[1]), ux = (k.b[0] - k.a[0]) / L, uy = (k.b[1] - k.a[1]) / L, x = (p[0] - k.a[0]) * ux + (p[1] - k.a[1]) * uy, y = -(p[0] - k.a[0]) * uy + (p[1] - k.a[1]) * ux; return x > -0.5 && x < L + 0.5 && y > -0.5 && y < k.d + 0.6; });

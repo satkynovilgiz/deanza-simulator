@@ -32,6 +32,14 @@ function simplify(o: P2[], tol: number): P2[] {
   while (p.length > 4) { let k = -1, best = tol; for (let i = 0; i < p.length; i++) { const v = ar(i); if (v < best) { best = v; k = i; } } if (k < 0) break; p.splice(k, 1); }
   return p;
 }
+/** The aerial photo carries the haze of the day it was flown: lift its black point and saturation slightly so the neighbourhood matches the clearer campus
+ *  materials at the boundary. The scene fog then adds distance haze consistently for both. */
+export const AERIAL_GRADE = { black: 0.035, gain: 1.07, sat: 1.1 };
+function dehaze<T extends THREE.Material>(m: T) {
+  m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    { vec3 c = max(diffuseColor.rgb - ${AERIAL_GRADE.black}, 0.) * ${AERIAL_GRADE.gain.toFixed(3)}; float l = dot(c, vec3(.2126, .7152, .0722)); diffuseColor.rgb = max(mix(vec3(l), c, ${AERIAL_GRADE.sat.toFixed(3)}), 0.); }`); };
+  m.customProgramCacheKey = () => 'dehaze'; return m;
+}
 /** Simple massing for mapped neighbourhood footprints. Positions are mapped; most heights and every roof shape are assumed.
  *  `far` builds a lighter version for distant views: corners that change the area by under 4 m² are dropped and roofs are flat. */
 function houses(rows: [number, number, number, number[]][], map: THREE.Texture, far = false) {
@@ -58,12 +66,13 @@ function houses(rows: [number, number, number, number[]][], map: THREE.Texture, 
 export async function loadSurroundings(base: string, m: Manifest, ter: Terrain, aniso: number): Promise<Surroundings> {
   const u = `${base}context/`, [near, far, hn, hf, b, t] = await Promise.all([image(`${u}near.webp`, aniso), image(`${u}far.webp`, aniso), get(`${u}near.bin`).then((r) => r.arrayBuffer()), get(`${u}far.bin`).then((r) => r.arrayBuffer()), get(`${u}buildings.json`).then((r) => r.json()), get(`${u}trees.bin`).then((r) => r.arrayBuffer())]);
   const w = m.window, group = new THREE.Group(), H = new Int16Array(hn), n = (2 * NEAR) / 10 + 1;
-  const nearMesh = tile(H, NEAR, 10, { w: w.w, e: w.e, n: -w.n, s: -w.s }, (x, z) => ter.at(x, z) - 0.02, new THREE.MeshLambertMaterial({ map: near }), 60), farMesh = tile(new Int16Array(hf), FAR, 100, { w: -NEAR, e: NEAR, n: -NEAR, s: NEAR }, (x, z) => H[Math.round((z + NEAR) / 10) * n + Math.round((x + NEAR) / 10)] / 10, new THREE.MeshLambertMaterial({ map: far }), 0);
+  const nearMesh = tile(H, NEAR, 10, { w: w.w, e: w.e, n: -w.n, s: -w.s }, (x, z) => ter.at(x, z) - 0.02, dehaze(new THREE.MeshLambertMaterial({ map: near })), 60), farMesh = tile(new Int16Array(hf), FAR, 100, { w: -NEAR, e: NEAR, n: -NEAR, s: NEAR }, (x, z) => H[Math.round((z + NEAR) / 10) * n + Math.round((x + NEAR) / 10)] / 10, dehaze(new THREE.MeshLambertMaterial({ map: far })), 0);
   const full = houses(b.rows, near), light = houses(b.rows, near, true), hs = new THREE.Group(); hs.add(full, light); group.add(nearMesh, farMesh, hs); around.map.value = near; around.on.value = 1;
   // trees: x, n, height, conifer flag in decimetres -> add ground height from the tile
   const raw = new Int16Array(t), out = new Int16Array((raw.length / 4) * 5); for (let i = 0, j = 0; i < raw.length; i += 4, j += 5) { const c = Math.round((raw[i] / 10 + NEAR) / 10), r = Math.round((NEAR - raw[i + 1] / 10) / 10); out.set([raw[i], -raw[i + 1], H[r * n + c], raw[i + 2], raw[i + 3]], j); }
   // the light houses take over a cell once the camera is far from it (both versions share cells, built in the same order)
   const pairs = full.children.map((m, i) => [m, light.children[i]] as const);
-  const update = (cam: THREE.Vector3) => { for (const [a, b] of pairs) { const s = (a as THREE.Mesh).geometry.boundingSphere!, far = cam.distanceTo(s.center) - s.radius > 700; a.visible = !far; b.visible = far; } };
+  // 80 m of hysteresis so a cell on the boundary does not flick between versions while the camera drifts
+  const update = (cam: THREE.Vector3) => { for (const [a, b] of pairs) { const s = (a as THREE.Mesh).geometry.boundingSphere!, d = cam.distanceTo(s.center) - s.radius, far = b.visible ? d > 620 : d > 700; a.visible = !far; b.visible = far; } };
   return { group, far: farMesh, trees: out, houses: hs, update };
 }

@@ -3,7 +3,7 @@ import type { Building, P2 } from '../world/data';
 
 /** Tinted shell with a bright roof line around one or more buildings. The line shows through trees so a match is never hidden. */
 export class Highlight {
-  group = new THREE.Group(); private fill: THREE.Mesh; private rim: THREE.Mesh; private key = '';
+  group = new THREE.Group(); private fill: THREE.Mesh; private rim: THREE.Mesh; key = '';
   constructor(color: number, opacity: number, private width: number) {
     const o = { color, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false };
     this.fill = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ ...o, opacity, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); this.rim = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ ...o, opacity: Math.min(1, opacity * 3.2), depthTest: false }));

@@ -1,18 +1,23 @@
 import * as THREE from 'three';
 import type { Mat } from './mesher';
 import type { Manifest } from './data';
-import { around } from './context';
+import { AERIAL_GRADE, around } from './context';
+import { macroVariation, PBR_FILES } from './pbr';
 export interface Tex { [k: string]: THREE.Texture }
-const FILES = ['stucco', 'stucco_n', 'tile', 'tile_n', 'paver', 'concrete', 'asphalt', 'grass', 'mulch', 'slats', 'bark', 'leaf_broad', 'leaf_small', 'needle'];
+export const FILES = [...new Set(['stucco', 'stucco_n', 'tile', 'tile_n', 'paver', 'concrete', 'asphalt', 'grass', 'mulch', 'slats', 'bark', 'leaf_broad', 'leaf_small', 'needle', ...PBR_FILES])];
 export async function loadTextures(base: string, aniso: number, done: () => void): Promise<Tex> {
   const l = new THREE.TextureLoader(), out: Tex = {};
   await Promise.all(FILES.map(async (f) => {
     const t = await l.loadAsync(`${base}tex/${f}.webp`).catch(() => { throw new Error(`Could not load texture ${f}`); });
-    t.wrapS = t.wrapT = /leaf|needle/.test(f) ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.colorSpace = f.endsWith('_n') ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.anisotropy = aniso; out[f] = t; done();
+    t.wrapS = t.wrapT = /leaf|needle/.test(f) ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.colorSpace = /_(n|r)$/.test(f) ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.anisotropy = aniso; out[f] = t; done();
   }));
   return out;
 }
 export const wind = { value: 0 };
+/** simulated weather shared with the ground shader: wetness 0-1, the sky colour wet paving reflects, and a clock for rain ripples */
+export const weather = { wet: { value: 0 }, sky: { value: new THREE.Color(0.6, 0.65, 0.7) }, t: { value: 0 } };
+/** clock for swaying vegetation; separate from `wind` so trees can be still while water and flags keep moving */
+export const sway = { value: 0 };
 /** 0 by day, 1 at night: lit windows and lamps. Set by the sky. */
 export const glow = { value: 0 };
 /** how bright the generic rooms behind the glass look by day; set by the sky */
@@ -23,7 +28,16 @@ function litWindows(mat: THREE.MeshStandardMaterial) {
   mat.onBeforeCompile = (s) => {
     s.uniforms.glow = glow; s.uniforms.inside = interior;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform float glow, inside;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform float glow, inside;')
+      // panes are not perfectly flat: a tiny tilt per 1.25 m pane breaks the reflection into slightly different pieces, as real glazing does
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { vec3 Nw = normalize(cross(dFdx(vWp), dFdy(vWp))); vec3 Tw = abs(Nw.y) > .9 ? vec3(1., 0., 0.) : normalize(cross(vec3(0., 1., 0.), Nw)); vec2 pc = floor(vec2(dot(vWp, Tw), vWp.y) / vec2(1.25, 1.6));
+        float a = fract(sin(dot(pc, vec2(41.3, 17.9))) * 9173.1) - .5, b = fract(sin(dot(pc, vec2(7.7, 93.1))) * 3591.7) - .5; normal = normalize(normal + (viewMatrix * vec4(Tw * a * .035 + vec3(0., b * .025, 0.), 0.)).xyz); }`)
+      // a soft shadow line inside each frame, where the mullion shades the glass
+      .replace('#include <opaque_fragment>', `{ vec3 Nw = normalize(cross(dFdx(vWp), dFdy(vWp))); vec3 Tw = abs(Nw.y) > .9 ? vec3(1., 0., 0.) : normalize(cross(vec3(0., 1., 0.), Nw)); vec2 pl = fract(vec2(dot(vWp, Tw), vWp.y) / vec2(1.25, 1.6));
+        float e = min(min(pl.x, 1. - pl.x) * 1.25, min(pl.y, 1. - pl.y) * 1.6); outgoingLight *= mix(.62, 1., smoothstep(.0, .09, e)); }
+      #include <opaque_fragment>`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       {
         vec3 V = normalize(vWp - cameraPosition), N = normalize(cross(dFdx(vWp), dFdy(vWp))); if (dot(N, V) > 0.) N = -N;
         vec3 T = abs(N.y) > .9 ? vec3(1., 0., 0.) : normalize(cross(vec3(0., 1., 0.), N));
@@ -44,13 +58,13 @@ function litWindows(mat: THREE.MeshStandardMaterial) {
 export function buildingMaterials(t: Tex): Record<Mat, THREE.MeshStandardMaterial> {
   const rep = (x: THREE.Texture, s: number) => { const c = x.clone(); c.repeat.set(s, s); return c; };
   return {
-    stucco: new THREE.MeshStandardMaterial({ color: new THREE.Color(1.18, 1.14, 1.1), map: rep(t.stucco, 0.4), normalMap: rep(t.stucco_n, 0.6), normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.95, vertexColors: true }),
-    tile: new THREE.MeshStandardMaterial({ map: t.tile, normalMap: t.tile_n, roughness: 0.88, vertexColors: true }),
+    stucco: macroVariation(new THREE.MeshStandardMaterial({ color: new THREE.Color(1.18, 1.14, 1.1), map: rep(t.stucco, 0.4), normalMap: rep(t.stucco_n, 0.6), normalScale: new THREE.Vector2(0.45, 0.45), roughnessMap: rep(t.stucco_r, 0.4), roughness: 1, vertexColors: true }), 0.06),
+    tile: macroVariation(new THREE.MeshStandardMaterial({ map: t.tile, normalMap: t.tile_n, roughness: 0.88, vertexColors: true }), 0.05),
     plain: new THREE.MeshStandardMaterial({ roughness: 0.75, vertexColors: true }),
-    glass: litWindows(new THREE.MeshStandardMaterial({ color: 0x07090a, roughness: 0.05, metalness: 0, envMapIntensity: 1.15 })),
+    glass: litWindows(new THREE.MeshStandardMaterial({ color: 0x07090a, roughness: 0.06, metalness: 0, envMapIntensity: 0.95 })),
     slats: new THREE.MeshStandardMaterial({ color: new THREE.Color(1.9, 1.85, 1.8), map: t.slats, roughness: 0.85, vertexColors: true }),
     panel: new THREE.MeshStandardMaterial({ color: 0x1c2f4d, roughness: 0.22, metalness: 0.35, envMapIntensity: 0.9 }),
-    concrete: new THREE.MeshStandardMaterial({ map: rep(t.concrete, 1 / 3), roughness: 0.95, vertexColors: true }),
+    concrete: macroVariation(new THREE.MeshStandardMaterial({ map: rep(t.concrete, 1 / 3), normalMap: rep(t.concrete_n, 1 / 3), normalScale: new THREE.Vector2(0.35, 0.35), roughnessMap: rep(t.concrete_r, 1 / 3), roughness: 1, vertexColors: true }), 0.08),
   };
 }
 /** `far`: the same surfaces for views from the air, using each texture's average colour instead of its detail (much cheaper per pixel) */
@@ -59,9 +73,9 @@ export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: 
   // soft mask of the campus boundary: outside it the ground is the public aerial image rather than the modelled surface
   const c = document.createElement('canvas'); c.width = 405; c.height = 450; const g = c.getContext('2d')!, k = 405 / (w.e - w.w); g.fillRect(0, 0, 405, 450); g.filter = 'blur(3px)'; g.fillStyle = '#fff'; g.beginPath(); m.campus.forEach((p) => g.lineTo((p[0] - w.w) * k, (w.n - p[1]) * k)); g.fill(); const mask = new THREE.CanvasTexture(c); mask.flipY = false;
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { s1: { value: s1 }, s2: { value: s2 }, tC: { value: t.concrete }, tP: { value: t.paver }, tA: { value: t.asphalt }, tG: { value: t.grass }, tM: { value: t.mulch }, mask: { value: mask }, around: around.map, aOn: around.on, win: { value: new THREE.Vector4(w.w, -w.n, 1 / (w.e - w.w), 1 / (w.n - w.s)) } });
+    Object.assign(s.uniforms, { wet: weather.wet, wetSky: weather.sky, rt: weather.t, s1: { value: s1 }, s2: { value: s2 }, tC: { value: t.concrete }, tP: { value: t.paver }, tA: { value: t.asphalt }, tG: { value: t.grass }, tM: { value: t.mulch }, mask: { value: mask }, around: around.map, aOn: around.on, win: { value: new THREE.Vector4(w.w, -w.n, 1 / (w.e - w.w), 1 / (w.n - w.s)) } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform sampler2D s1,s2,tC,tP,tA,tG,tM,mask,around; uniform vec4 win; uniform float aOn;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvec3 wetSheen = vec3(0.);\nvarying vec3 vW; uniform sampler2D s1,s2,tC,tP,tA,tG,tM,mask,around; uniform vec4 win; uniform float aOn, wet, rt; uniform vec3 wetSky;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += wetSheen;')
       .replace('#include <map_fragment>', `
       vec2 p = vW.xz, gx = dFdx(p), gy = dFdy(p); vec2 q = (p - win.xy) * win.zw; vec3 a = texture2D(s1, q).rgb, b = texture2D(s2, q).rgb;
       float mac = texture2D(tC, p * .021).g * 1.15, rag = 0.;
@@ -99,7 +113,14 @@ export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: 
         col *= 1. - .2 * smoothstep(-aw, aw, d) * (1. - smoothstep(.04, .16, d)); // grass shaded where it meets the curb
       }
       #endif
-      col *= .70 + .42 * mac; if (off > .01) col = mix(col, texture2D(around, vec2(p.x + 1800., 1800. - p.y) / 3600.).rgb, off); diffuseColor.rgb *= col;`);
+      col *= .70 + .42 * mac; if (off > .01) { vec3 a = max(texture2D(around, vec2(p.x + 1800., 1800. - p.y) / 3600.).rgb - ${AERIAL_GRADE.black}, 0.) * ${AERIAL_GRADE.gain.toFixed(3)}; a = max(mix(vec3(dot(a, vec3(.2126, .7152, .0722))), a, ${AERIAL_GRADE.sat.toFixed(3)}), 0.); col = mix(col, a, off); } /* same grade as the surrounding tiles, so the seam does not change tone */ diffuseColor.rgb *= col;
+      #ifndef FAR_GROUND
+      // Rain: paved surfaces darken and take a sky-coloured sheen at grazing angles; small rings spread where drops land. Lawns and beds only darken a little.
+      if (wet > .001) { float hard = (1. - soft) * (1. - off); diffuseColor.rgb *= mix(1., mix(.88, .52, hard), wet);
+        vec3 Vw = normalize(cameraPosition - vW); float fr = .04 + .96 * pow(1. - clamp(Vw.y, 0., 1.), 5.);
+        vec2 cell = floor(p * 1.6), lp = fract(p * 1.6) - .5; float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453), ph = fract(rt * .9 + h), ring = smoothstep(.03, 0., abs(length(lp) - ph * .28)) * (1. - ph) * (1. - ph);
+        wetSheen = wetSky * (fr * .42 + ring * .05 * step(.55, h)) * hard * wet; }
+      #endif`);
   };
   if (far) { mat.defines = { FAR_GROUND: '' }; mat.customProgramCacheKey = () => 'far-ground'; }
   return mat;

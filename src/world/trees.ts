@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { rng, type Manifest } from './data';
 import type { Terrain } from './terrain';
-import { wind, type Tex } from './materials';
+import { sway, type Tex } from './materials';
 
-interface Arch { H: number; R: number; leaf: THREE.BufferGeometry; wood: THREE.BufferGeometry; tex: string }
+interface Arch { H: number; R: number; leaf: THREE.BufferGeometry; wood: THREE.BufferGeometry; tex: string; /** medium distance: about a third of the leaf cards, the same outline */ mid?: THREE.BufferGeometry }
 type N3 = [number, number, number];
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -31,6 +31,16 @@ class G {
     const q = rng(seed); this.tube(V(0, -0.35, 0), V(0, r * 1.6, 0), r * 1.75, r * 1.02, 10);
     for (let i = 0; i < roots; i++) { const a = (i / roots) * 6.28 + q() * 0.8, L = r * (2.2 + q() * 1.6); this.tube(V(Math.cos(a) * r * 0.5, r * 0.55, Math.sin(a) * r * 0.5), V(Math.cos(a) * L, -0.12, Math.sin(a) * L), r * 0.42, r * 0.08, 5); }
   }
+  /** every `keep`-th card, each grown by `grow` about its own centre: the same crown outline from fewer cards, for medium distances */
+  thin(keep: number, grow: number) {
+    const o = new G();
+    for (let q = 0; q * 6 < this.i.length; q += keep) {
+      const v = this.i[q * 6], c = [0, 1, 2].map((k) => (this.p[v * 3 + k] + this.p[(v + 2) * 3 + k]) / 2), s = o.p.length / 3;
+      for (let j = 0; j < 4; j++) { for (let k = 0; k < 3; k++) o.p.push(c[k] + (this.p[(v + j) * 3 + k] - c[k]) * grow); o.n.push(...this.n.slice((v + j) * 3, (v + j) * 3 + 3)); o.u.push(...this.u.slice((v + j) * 2, (v + j) * 2 + 2)); o.c.push(...this.c.slice((v + j) * 3, (v + j) * 3 + 3)); }
+      o.i.push(s, s + 1, s + 2, s, s + 2, s + 3);
+    }
+    return o.geo();
+  }
   geo() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
@@ -52,7 +62,7 @@ function conifer(seed: number, H: number, R: number): Arch {
       leaf.card(o, dir.clone().multiplyScalar(L), up.multiplyScalar(L * 0.85 + 0.5), nf, sh);
     }
   }
-  return { H, R, leaf: leaf.geo(), wood: wood.geo(), tex: 'needle' };
+  return { H, R, leaf: leaf.geo(), wood: wood.geo(), tex: 'needle', mid: leaf.thin(2, 1.3) };
 }
 
 function broad(seed: number, H: number, R: number, lobes: number, cards: number, size: number, tex: string, trunk = 0.3): Arch {
@@ -73,23 +83,26 @@ function broad(seed: number, H: number, R: number, lobes: number, cards: number,
     const nf = (p: THREE.Vector3): N3 => { const m = p.clone().sub(ctr).divide(el).normalize().multiplyScalar(0.65).addScaledVector(p.clone().sub(L.c).normalize(), 0.5).normalize(); return [m.x, m.y, m.z]; };
     leaf.card(o, X, Y, nf, sh);
   }
-  return { H, R, leaf: leaf.geo(), wood: wood.geo(), tex };
+  return { H, R, leaf: leaf.geo(), wood: wood.geo(), tex, mid: leaf.thin(3, 1.5) };
 }
 
+/** sun direction in world space, shared with the sky (main.ts points it at the sky's own vector) */
+export const SUN = { value: new THREE.Vector3(0.3, 0.8, 0.5) };
 const SOFT_NORMAL = 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;';
 const WIND = `#ifdef USE_INSTANCING
-  vec3 ip = instanceMatrix[3].xyz; float hh = max(position.y, 0.); float sw = sin(wt * 1.3 + ip.x * .05 + ip.z * .04) + .5 * sin(wt * 2.9 + ip.x * .11);
+  vec3 ip = instanceMatrix[3].xyz; float hh = max(position.y, 0.), fq = .82 + .36 * fract(ip.x * .131 + ip.z * .071); // each tree sways at its own rate, so a grove never moves in step
+  float sw = sin(wt * 1.3 * fq + ip.x * .05 + ip.z * .04) + .5 * sin(wt * 2.9 * fq + ip.x * .11) + .25 * sin(wt * .47 + ip.z * .2);
   transformed.xz += vec2(.8,.45) * sw * .00045 * hh * hh; transformed += normal * sin(wt * 4.2 + position.x * 3.1 + position.y * 2.3 + ip.x) * .022 * smoothstep(1.,4.,hh);
 #endif`;
 /** pulls the painted leaves from lime towards the deeper greens of the photos */
-const LEAF = new THREE.Color(0.74, 0.84, 0.78), CAP = 420,
+const LEAF = new THREE.Color(0.74, 0.84, 0.78), CAP = 420, MID_CAP = 900,
   // summer foliage in the campus photos is dusty olive rather than lawn green: take a fifth of the saturation out after the texture
   TONE = 'diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))), diffuseColor.rgb, .78) * vec3(1.02, 1., .96);', VIEWS = [0, 0.5, 1, 1.45]; // radians above the horizon
 
 export class Forest {
-  group = new THREE.Group(); arch: Arch[]; near: { leaf: THREE.InstancedMesh; wood: THREE.InstancedMesh }[] = []; far!: THREE.InstancedMesh;
+  group = new THREE.Group(); arch: Arch[]; near: { leaf: THREE.InstancedMesh; wood: THREE.InstancedMesh }[] = []; mid: THREE.InstancedMesh[] = []; far!: THREE.InstancedMesh; midCount = 0;
   items: { x: number; y: number; z: number; h: number; r: number; a: number; q: number; t: number; g: number }[] = []; nearDist = 60; nearCount = 0; farMat!: THREE.ShaderMaterial;
-  private lp = V(1e9, 0, 0); private lf = V(0, 0, 0); private lm = false; private ln = -1; private shade: THREE.InstancedMesh[] = []; around: THREE.InstancedMesh | null = null; private atlas!: THREE.WebGLRenderTarget;
+  private f = V(0, 0, 1); private lp = V(1e9, 0, 0); private lf = V(0, 0, 0); private lm = false; private ln = -1; private shade: THREE.InstancedMesh[] = []; around: THREE.InstancedMesh | null = null; private atlas!: THREE.WebGLRenderTarget;
 
   constructor(m: Manifest, ter: Terrain, t: Tex, r: THREE.WebGLRenderer, dens: number) {
     this.arch = [conifer(3, 24, 3.6), conifer(11, 20, 3.4),
@@ -100,12 +113,14 @@ export class Forest {
       const q = R(), a = k === 0 ? (q < 0.65 ? 0 : 1) : k === 1 ? (h > 9 && rad > 3 ? 2 : q < 0.5 ? 3 : 4) : 5;
       this.items.push({ x: e, z: -n, y: ter.at(e, -n) - 0.05, h: k === 0 ? h * 1.02 : h, r: rad * (k === 0 ? 1.02 : 1.06), a, q: R() * 6.28, t: 0.86 + 0.26 * R(), g: R() * 2 - 1 });
     }
-    const bark = new THREE.MeshLambertMaterial({ map: t.bark, vertexColors: true }), L: Record<string, THREE.MeshLambertMaterial> = {};
+    const bark = new THREE.MeshLambertMaterial({ map: t.bark, normalMap: t.bark_n ?? null, normalScale: new THREE.Vector2(0.9, 0.9), vertexColors: true }), L: Record<string, THREE.MeshLambertMaterial> = {};
     for (const tex of ['needle', 'leaf_broad', 'leaf_small']) {
       const mt = new THREE.MeshLambertMaterial({ color: LEAF, map: t[tex], alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true });
       mt.onBeforeCompile = (s) => {
-        s.uniforms.wt = wind; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float wt;').replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WIND);
-        s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', SOFT_NORMAL).replace('#include <map_fragment>', '#include <map_fragment>\n' + TONE);
+        s.uniforms.wt = sway; s.uniforms.sunW = SUN; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float wt;').replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WIND);
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 sunW;').replace('#include <normal_fragment_begin>', SOFT_NORMAL).replace('#include <map_fragment>', '#include <map_fragment>\n' + TONE)
+          // light through the leaves: when the camera looks towards the sun, crowns glow a warmer yellow-green at their thin edges
+          .replace('#include <opaque_fragment>', 'vec3 Ls = normalize((viewMatrix * vec4(sunW, 0.)).xyz); float tr = pow(max(dot(normalize(vViewPosition), -Ls), 0.), 4.) * (.55 - .35 * abs(dot(normal, Ls))); outgoingLight += diffuseColor.rgb * vec3(1.05, 1.1, .55) * tr * .5;\n#include <opaque_fragment>');
       };
       L[tex] = mt;
     }
@@ -114,6 +129,7 @@ export class Forest {
       leaf.castShadow = wood.castShadow = leaf.receiveShadow = wood.receiveShadow = true; leaf.frustumCulled = wood.frustumCulled = false; leaf.count = wood.count = 0;
       leaf.setColorAt(0, new THREE.Color(1, 1, 1)); leaf.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: t[a.tex], alphaTest: 0.42, side: THREE.DoubleSide });
       this.group.add(leaf, wood); this.near.push({ leaf, wood });
+      const mid = new THREE.InstancedMesh(a.mid ?? a.leaf, L[a.tex], MID_CAP); mid.castShadow = true; mid.receiveShadow = true; mid.frustumCulled = false; mid.count = 0; mid.setColorAt(0, new THREE.Color(1, 1, 1)); mid.customDepthMaterial = leaf.customDepthMaterial; this.group.add(mid); this.mid.push(mid);
     }
     this.bake(r, t); this.buildFar(); this.buildShade();
   }
@@ -184,24 +200,34 @@ export class Forest {
   /** Re-sorts trees into full meshes and billboards when the view has changed enough; true when shadows need a redraw.
    *  `map` keeps every tree as a billboard whatever the camera faces, because the aerial view turns freely. */
   update(cam: THREE.Camera, p: THREE.Vector3, force = false, map = false) {
-    const f = cam.getWorldDirection(new THREE.Vector3()), step = map ? (this.nearDist ? 12 : 1e6) : 2;
+    const f = cam.getWorldDirection(this.f), step = map ? (this.nearDist ? 12 : 1e6) : 2;
     if (!force && this.lm === map && this.ln === this.nearDist && this.lp.distanceToSquared(p) < step * step && (map || this.lf.dot(f) > 0.985)) return false;
     this.lp.copy(p); this.lf.copy(f); this.lm = map; this.ln = this.nearDist;
     const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const s = new THREE.Sphere(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), I = new THREE.Quaternion(), Y = V(0, 1, 0), P = V(0, 0, 0), S = V(1, 1, 1), col = new THREE.Color();
-    const cnt = this.arch.map(() => 0), info = this.far.geometry.getAttribute('info') as THREE.InstancedBufferAttribute, ns = [0, 0]; let nf = 0;
+    const cnt = this.arch.map(() => 0), wc = this.arch.map(() => 0), mc = this.arch.map(() => 0), info = this.far.geometry.getAttribute('info') as THREE.InstancedBufferAttribute, ns = [0, 0], E = new THREE.Euler(0, 0, 0, 'YXZ'); let nf = 0;
+    // crowns are not perfect circles and trunks are not plumb: a stable stretch and a lean of up to two degrees per tree
+    const place = (t: Forest['items'][0], A: Arch) => M.compose(P.set(t.x, t.y, t.z), Q.setFromEuler(E.set(t.g * 0.035, t.q, (t.t - 1) * 0.25)), S.set((t.r / A.R) * (1 + 0.1 * t.g), t.h / A.H, (t.r / A.R) * (1 - 0.1 * t.g)));
+    const midDist = this.nearDist * 2.3;
     for (const t of this.items) {
       const d = Math.hypot(t.x - p.x, t.z - p.z), A = this.arch[t.a]; s.center.set(t.x, t.y + t.h / 2, t.z); s.radius = t.h * 0.62 + t.r + (d < 100 ? 6 : 1); const vis = map || fr.intersectsSphere(s);
       if (d < this.nearDist && cnt[t.a] < CAP) { // trees behind the camera are kept nearby because their shadows may be visible
         if (!vis && d > 45) continue;
-        const i = cnt[t.a]++, n = this.near[t.a]; M.compose(P.set(t.x, t.y, t.z), Q.setFromAxisAngle(Y, t.q), S.set(t.r / A.R, t.h / A.H, t.r / A.R));
-        n.leaf.setMatrixAt(i, M); n.wood.setMatrixAt(i, M); n.leaf.setColorAt(i, col.setRGB(t.t * (1.01 + 0.05 * t.g), t.t, t.t * (0.94 - 0.06 * t.g))); /* g: some crowns yellower, some bluer, as in the aerial */ continue;
+        const i = cnt[t.a]++, n = this.near[t.a]; place(t, A);
+        n.leaf.setMatrixAt(i, M); n.wood.setMatrixAt(wc[t.a]++, M); n.leaf.setColorAt(i, col.setRGB(t.t * (1.01 + 0.05 * t.g), t.t, t.t * (0.94 - 0.06 * t.g))); /* g: some crowns yellower, some bluer, as in the aerial */ continue;
+      }
+      // medium distance: a thinned crown and the real trunk, so the silhouette does not change abruptly where full trees end
+      if (!map && d < midDist && vis && mc[t.a] < MID_CAP && wc[t.a] < CAP) {
+        const i = mc[t.a]++; place(t, A); this.mid[t.a].setMatrixAt(i, M); this.mid[t.a].setColorAt(i, col.setRGB(t.t * (1.01 + 0.05 * t.g), t.t, t.t * (0.94 - 0.06 * t.g))); this.near[t.a].wood.setMatrixAt(wc[t.a]++, M);
+        if (d < 130) { const k = t.a < 2 ? 0 : 1; this.shade[k].setMatrixAt(ns[k]++, M.compose(P.set(t.x, t.y, t.z), Q.setFromAxisAngle(Y, t.q), S.set(t.r, t.h, t.r))); }
+        continue;
       }
       if (map || d < 130) { const k = t.a < 2 ? 0 : 1; this.shade[k].setMatrixAt(ns[k]++, M.compose(P.set(t.x, t.y, t.z), Q.setFromAxisAngle(Y, t.q), S.set(t.r, t.h, t.r))); }
       if (vis) { M.compose(P.set(t.x, t.y, t.z), I, S.set(t.r * 2.7, t.h * 1.06, 1)); this.far.setMatrixAt(nf, M); info.setXY(nf, t.a, t.t); nf++; }
     }
-    this.nearCount = cnt.reduce((a, b) => a + b, 0);
-    this.near.forEach((n, i) => { n.leaf.count = n.wood.count = cnt[i]; n.leaf.instanceMatrix.needsUpdate = n.wood.instanceMatrix.needsUpdate = true; n.leaf.instanceColor!.needsUpdate = true; });
+    this.nearCount = cnt.reduce((a, b) => a + b, 0); this.midCount = mc.reduce((a, b) => a + b, 0);
+    this.near.forEach((n, i) => { n.leaf.count = cnt[i]; n.wood.count = wc[i]; n.leaf.instanceMatrix.needsUpdate = n.wood.instanceMatrix.needsUpdate = true; n.leaf.instanceColor!.needsUpdate = true; });
+    this.mid.forEach((m, i) => { m.count = mc[i]; m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; });
     this.shade.forEach((m, i) => { m.count = ns[i]; m.instanceMatrix.needsUpdate = true; });
     this.far.count = nf; this.far.instanceMatrix.needsUpdate = true; info.needsUpdate = true; return true;
   }

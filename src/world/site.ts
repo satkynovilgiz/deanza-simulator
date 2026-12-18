@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { pointInPoly, rng, type Manifest, type P2 } from './data';
+import { PAINT, ParkedCars, VEHICLE_SPECS, type Parked, type VehicleType } from './vehicles';
 import type { Terrain } from './terrain';
 import type { Collider } from './buildings';
 import { Frame, type Mesher } from './mesher';
@@ -58,34 +59,41 @@ export function grandstand(ter: Terrain, M: Mesher, col: Collider[]) {
 }
 
 /** Parking stalls along the mapped aisles. The lots and aisles are mapped; stall lines and parked cars are illustrative. */
-export function parking(m: Manifest, ter: Terrain, col: Collider[]): THREE.Group {
-  const g = new THREE.Group(), aisles = m.roads.filter((r) => r[1] <= 8).map((r) => r[2]), segs: [P2, P2][] = aisles.flatMap((l) => l.slice(1).map((q, i) => [l[i], q] as [P2, P2])), r = rng(31), line: number[] = [], cars: THREE.Matrix4[] = [], used = new Map<string, P2[]>();
+/** Lots from OSM; stall lines and parked cars are illustrative (stalls are not surveyed). Cars avoid mapped footpaths, building entrances and aisles.
+ *  Zebra crossings are drawn where a mapped footpath crosses a mapped lot aisle. Nothing here describes real occupancy. */
+export function parking(m: Manifest, ter: Terrain, col: Collider[], entrances: P2[] = []) {
+  const g = new THREE.Group(), aisles = m.roads.filter((r) => r[1] <= 8).map((r) => r[2]), segs: [P2, P2][] = aisles.flatMap((l) => l.slice(1).map((q, i) => [l[i], q] as [P2, P2])), r = rng(31), line: number[] = [], cars: Parked[] = [], used = new Map<string, P2[]>();
   const lots = m.parking, trees = m.trees.filter((t) => lots.some((p) => pointInPoly(t[0], t[1], p))), solid = m.buildings.filter((b) => b.style !== 'canopy');
-  const roadDist = (e: number, n: number) => { let d = 1e9; for (const [a, b] of segs) { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((e - a[0]) * dx + (n - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(a[0] + dx * t - e, a[1] + dy * t - n)); } return d; };
+  const segDist = (e: number, n: number, list: [P2, P2][]) => { let d = 1e9; for (const [a, b] of list) { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((e - a[0]) * dx + (n - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(a[0] + dx * t - e, a[1] + dy * t - n)); } return d; };
+  const roadDist = (e: number, n: number) => segDist(e, n, segs);
+  // footpaths (not driveways or steps) that run through or beside the lots
+  const N = m.nav.nodes, foot: [P2, P2][] = m.nav.edges.filter((x) => !x[3]).map((x) => [N[x[0]], N[x[1]]] as [P2, P2]).filter(([a, b]) => lots.some((p) => pointInPoly(a[0], a[1], p) || pointInPoly(b[0], b[1], p) || pointInPoly((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, p)));
   const taken = (e: number, n: number) => { const i = Math.floor(e / 6), j = Math.floor(n / 6); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of used.get(`${i + a},${j + b}`) ?? []) if (Math.hypot(q[0] - e, q[1] - n) < 2.5) return true; return false; };
+  // type mix: mostly sedans, SUVs and compacts, some pickups, minivans and electric cars; chosen per stall from a fixed seed
+  const pick = (q: number): VehicleType => (q < 0.3 ? 'sedan' : q < 0.55 ? 'suv' : q < 0.7 ? 'compact' : q < 0.8 ? 'pickup' : q < 0.88 ? 'minivan' : 'ev');
   for (const [a, b] of segs) {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 14) continue; const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
     for (const s of [-1, 1]) for (let d = 6; d < L - 5; d += 2.7) {
-      const at = (x: number, y: number): P2 => [a[0] + ux * (d + x) - uy * y * s, a[1] + uy * (d + x) + ux * y * s], c = at(1.35, 6); if (!lots.some((p) => [at(0, 3.6), at(2.7, 3.6), at(0, 8.4), at(2.7, 8.4)].every((q) => pointInPoly(q[0], q[1], p))) || roadDist(...c) < 5.4 || taken(...c) || trees.some((t) => Math.hypot(t[0] - c[0], t[1] - c[1]) < 2.6) || solid.some((x) => pointInPoly(c[0], c[1], x.outline)) || ter.surface(c[0], -c[1]).asphalt < 0.6) continue;
+      const at = (x: number, y: number): P2 => [a[0] + ux * (d + x) - uy * y * s, a[1] + uy * (d + x) + ux * y * s], c = at(1.35, 6); if (!lots.some((p) => [at(0, 3.6), at(2.7, 3.6), at(0, 8.4), at(2.7, 8.4)].every((q) => pointInPoly(q[0], q[1], p))) || roadDist(...c) < 5.4 || taken(...c) || trees.some((t) => Math.hypot(t[0] - c[0], t[1] - c[1]) < 2.2) || solid.some((x) => pointInPoly(c[0], c[1], x.outline))) continue;
+      // a stall across a mapped footpath or in front of a door is left without lines or a car
+      if (segDist(...c, foot) < 2.4 || entrances.some((q) => Math.hypot(q[0] - c[0], q[1] - c[1]) < 6)) continue;
       const k = `${Math.floor(c[0] / 6)},${Math.floor(c[1] / 6)}`; used.set(k, [...(used.get(k) ?? []), c]);
       for (const x of [0, 2.7]) { const q = [at(x - 0.05, 3.5), at(x + 0.05, 3.5), at(x + 0.05, 8.3), at(x - 0.05, 8.3)], v = (i: number) => [q[i][0], ter.at(q[i][0], -q[i][1]) + 0.05, -q[i][1]]; line.push(...v(0), ...v(1), ...v(2), ...v(0), ...v(2), ...v(3)); }
-      if (r() < 0.3) { const back = r() < 0.2 ? Math.PI : 0, yaw = Math.atan2(uy, ux) + (s > 0 ? Math.PI / 2 : -Math.PI / 2) + back, y = ter.at(c[0], -c[1]); cars.push(new THREE.Matrix4().makeRotationY(yaw).setPosition(c[0], y + 0.02, -c[1])); col.push({ t: 'box', x: c[0], y: y + 0.7, z: -c[1], hx: 2.15, hy: 0.7, hz: 0.88, yaw }); }
+      if (r() < 0.55) {
+        const type = pick(r()), spec = VEHICLE_SPECS[type], back = r() < 0.2 ? Math.PI : 0, yaw = Math.atan2(uy, ux) + (s > 0 ? Math.PI / 2 : -Math.PI / 2) + back, y = ter.at(c[0], -c[1]), paint = PAINT[Math.floor(r() * PAINT.length)];
+        cars.push({ type, x: c[0], y: y + 0.02, z: -c[1], yaw, paint }); col.push({ t: 'box', x: c[0], y: y + spec.H / 2, z: -c[1], hx: spec.L / 2, hy: spec.H / 2, hz: spec.W / 2, yaw });
+      }
     }
   }
-  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(line, 3)); lg.computeVertexNormals(); const lm = new THREE.Mesh(lg, new THREE.MeshLambertMaterial({ color: 0xdfe0dc, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 })); lm.receiveShadow = true; g.add(lm);
-  const [body, glass, dark] = carShape(), paint = [0xd9dbdc, 0xeceded, 0xdfe0e0, 0x2a2d31, 0x23262a, 0x8c9197, 0xa4a9ad, 0x5b6066, 0x484d53, 0x6b3032, 0x3a4d63, 0xa9a394], mats = [new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.25 }), new THREE.MeshStandardMaterial({ color: 0x1a2126, roughness: 0.12, metalness: 0.2 }), new THREE.MeshLambertMaterial({ color: 0x1b1c1e })];
-  [body, glass, dark].forEach((x, i) => { const im = new THREE.InstancedMesh(x, mats[i], cars.length); cars.forEach((c, j) => { im.setMatrixAt(j, c); if (!i) im.setColorAt(j, new THREE.Color(paint[Math.floor(r() * paint.length)])); }); im.castShadow = !i; im.receiveShadow = true; g.add(im); });
-  g.userData = { stalls: line.length / 36, cars: cars.length }; return g;
-}
-/** plain original sedan: lower body, cabin glass, wheels. Faces +X. */
-function carShape() {
-  const prism = (p: P2[], w0: number, w1: number, top: P2[] = p) => { // side profile extruded across the width, optionally narrower at the top
-    const v: number[] = [], P = (q: P2, z: number) => [q[0], q[1], z], tri = THREE.ShapeUtils.triangulateShape(p.map((q) => new THREE.Vector2(...q)), []), wz = (q: P2) => (top === p ? w0 : q[1] > 1 ? w1 : w0);
-    for (const t of tri) { v.push(...t.flatMap((i) => P(p[i], wz(p[i])))); v.push(...[...t].reverse().flatMap((i) => P(p[i], -wz(p[i])))); } p.forEach((a, i) => { const b = p[(i + 1) % p.length], A = P(a, wz(a)), B = P(b, wz(b)), C = P(b, -wz(b)), D = P(a, -wz(a)); v.push(...A, ...D, ...C, ...A, ...C, ...B); });
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); return g;
-  };
-  const join = (l: THREE.BufferGeometry[]) => { const a: number[] = []; for (const g of l) a.push(...(g.getAttribute('position').array as unknown as number[])); const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); o.computeVertexNormals(); return o; };
-  const cabin: P2[] = [[-1.75, 0.9], [0.95, 0.9], [0.25, 1.4], [-1.15, 1.42]], roof: P2[] = [[-1.2, 1.4], [0.3, 1.38], [0.25, 1.44], [-1.15, 1.46]];
-  const wheels = [-1.35, 1.35].map((x) => { const w: P2[] = Array.from({ length: 10 }, (_, i) => [x + 0.32 * Math.cos(i * 0.628), 0.32 + 0.32 * Math.sin(i * 0.628)]); return prism(w, 0.9, 0.9); });
-  return [join([prism([[-2.2, 0.28], [2.15, 0.28], [2.22, 0.6], [1.95, 0.82], [0.95, 0.93], [-1.75, 0.95], [-2.2, 0.88]], 0.88, 0.88), prism(roof, 0.88, 0.7, [])]), prism(cabin, 0.85, 0.7, []), join(wheels)];
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(line, 3)); lg.computeVertexNormals(); const paintMat = new THREE.MeshLambertMaterial({ color: 0xdfe0dc, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }), lm = new THREE.Mesh(lg, paintMat); lm.receiveShadow = true; g.add(lm);
+  // zebra crossings: 0.5 m bars across the aisle where a mapped footpath crosses it
+  const zebra: number[] = [], cross = (p: P2, q: P2, a: P2, b: P2): P2 | null => { const d = (q[0] - p[0]) * (b[1] - a[1]) - (q[1] - p[1]) * (b[0] - a[0]); if (Math.abs(d) < 1e-9) return null; const t = ((a[0] - p[0]) * (b[1] - a[1]) - (a[1] - p[1]) * (b[0] - a[0])) / d, u = ((a[0] - p[0]) * (q[1] - p[1]) - (a[1] - p[1]) * (q[0] - p[0])) / d; return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t] : null; };
+  const crossings: P2[] = [];
+  for (const [p, q] of foot) for (const [a, b] of segs) { const x = cross(p, q, a, b); if (!x || crossings.some((c) => Math.hypot(c[0] - x[0], c[1] - x[1]) < 6)) continue; crossings.push(x);
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
+    for (let o = -2.75; o <= 2.75; o += 1) { const v = (s: number, t: number) => { const e = x[0] + ux * s - uy * t, n = x[1] + uy * s + ux * t; return [e, ter.at(e, -n) + 0.05, -n]; }; zebra.push(...v(-1.5, o), ...v(1.5, o), ...v(1.5, o + 0.5), ...v(-1.5, o), ...v(1.5, o + 0.5), ...v(-1.5, o + 0.5)); }
+  }
+  if (zebra.length) { const zg = new THREE.BufferGeometry(); zg.setAttribute('position', new THREE.Float32BufferAttribute(zebra, 3)); zg.computeVertexNormals(); const zm = new THREE.Mesh(zg, paintMat); zm.receiveShadow = true; zm.name = 'crossings'; g.add(zm); }
+  const parked = new ParkedCars(cars); g.add(parked.group);
+  g.userData = { stalls: line.length / 36, cars: cars.length, crossings: crossings.length }; return { group: g, parked, cars, crossings };
 }
