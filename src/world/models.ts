@@ -47,5 +47,5 @@ export class LandmarkModels {
     }
   }
   /** for tests and the inspector */
-  state() { return this.list.map((e) => ({ id: e.o.id, name: e.o.name, status: this.lazy.status(e.o.id), lod: e.lod, procedural: e.procedural.length, errors: this.lazy.errors })); }
+  state() { return this.list.map((e) => ({ id: e.o.id, name: e.o.name, status: this.lazy.status(e.o.id), lod: e.lod, procedural: e.procedural.length, proceduralShown: e.procedural.some((x) => x.visible), errors: this.lazy.errors })); }
 }
