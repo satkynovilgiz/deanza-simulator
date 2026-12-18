@@ -9,15 +9,15 @@ Statuses: Completed · Partially completed · Blocked · Not started · Not veri
 |---|---|---|---|
 | 1 | Bugs and performance | Completed | Search test fixed (the match was off screen, not slow); signs batched, about 250 → 140 draw calls |
 | 2 | Landmark models | Partially completed | Library GLB with LOD0/LOD1/collision and a reproducible export. The other ten are blocked on reference photos |
-| 3 | Material system | Not started | |
-| 4 | Vegetation | Not started | |
-| 5 | Parking and vehicles | Not started | |
-| 6 | Furniture and fountain | Not started | |
-| 7 | Surroundings | Not started | |
-| 8 | Lighting and weather | Not started | |
-| 9 | Map interface | Not started | |
-| 10 | First-person exploration | Not started | |
-| 11 | Find My Class | Not started | |
+| 3 | Material system | Partially completed | PBR catalogue, normal/roughness maps, macro variation, tints, glass. No KTX2 (no encoder); brick/stone/timber not yet applied |
+| 4 | Vegetation | Partially completed | Medium LOD, asymmetry, translucency, bark normals, per-tree wind and setting. Species unverified |
+| 5 | Parking and vehicles | Partially completed | Six vehicle types, 2 LODs, clear of paths and doors, crossings, off on Low. No accessible stalls/signs (no data) |
+| 6 | Furniture and fountain | Partially completed | Estimated bike racks, bicycles, recycling; panned fountain audio. No new signs or spray |
+| 7 | Surroundings | Partially completed | Aerial grade at the seam, atmospheric haze, LOD hysteresis. No new streets or DEM mountains |
+| 8 | Lighting and weather | Completed | Real-sun clock, today's date option, five simulated weather presets, rain. Shadows unchanged |
+| 9 | Map interface | Partially completed | Saved places, entrance info, photography mode. No typography or label-overlap rework |
+| 10 | First-person exploration | Partially completed | Ambient traffic and birds; map view restored after a walk. Movement not retuned |
+| 11 | Find My Class | Completed | Local schedule, room confidence, walking estimates, passing periods, routes; `npm run test:phase5` |
 
 ## Where it stands
 The 3D map is the main experience; walking is the second mode.
