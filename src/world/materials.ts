@@ -14,6 +14,8 @@ export async function loadTextures(base: string, aniso: number, done: () => void
   return out;
 }
 export const wind = { value: 0 };
+/** simulated weather shared with the ground shader: wetness 0-1, the sky colour wet paving reflects, and a clock for rain ripples */
+export const weather = { wet: { value: 0 }, sky: { value: new THREE.Color(0.6, 0.65, 0.7) }, t: { value: 0 } };
 /** clock for swaying vegetation; separate from `wind` so trees can be still while water and flags keep moving */
 export const sway = { value: 0 };
 /** 0 by day, 1 at night: lit windows and lamps. Set by the sky. */
@@ -71,9 +73,9 @@ export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: 
   // soft mask of the campus boundary: outside it the ground is the public aerial image rather than the modelled surface
   const c = document.createElement('canvas'); c.width = 405; c.height = 450; const g = c.getContext('2d')!, k = 405 / (w.e - w.w); g.fillRect(0, 0, 405, 450); g.filter = 'blur(3px)'; g.fillStyle = '#fff'; g.beginPath(); m.campus.forEach((p) => g.lineTo((p[0] - w.w) * k, (w.n - p[1]) * k)); g.fill(); const mask = new THREE.CanvasTexture(c); mask.flipY = false;
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { s1: { value: s1 }, s2: { value: s2 }, tC: { value: t.concrete }, tP: { value: t.paver }, tA: { value: t.asphalt }, tG: { value: t.grass }, tM: { value: t.mulch }, mask: { value: mask }, around: around.map, aOn: around.on, win: { value: new THREE.Vector4(w.w, -w.n, 1 / (w.e - w.w), 1 / (w.n - w.s)) } });
+    Object.assign(s.uniforms, { wet: weather.wet, wetSky: weather.sky, rt: weather.t, s1: { value: s1 }, s2: { value: s2 }, tC: { value: t.concrete }, tP: { value: t.paver }, tA: { value: t.asphalt }, tG: { value: t.grass }, tM: { value: t.mulch }, mask: { value: mask }, around: around.map, aOn: around.on, win: { value: new THREE.Vector4(w.w, -w.n, 1 / (w.e - w.w), 1 / (w.n - w.s)) } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform sampler2D s1,s2,tC,tP,tA,tG,tM,mask,around; uniform vec4 win; uniform float aOn;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvec3 wetSheen = vec3(0.);\nvarying vec3 vW; uniform sampler2D s1,s2,tC,tP,tA,tG,tM,mask,around; uniform vec4 win; uniform float aOn, wet, rt; uniform vec3 wetSky;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += wetSheen;')
       .replace('#include <map_fragment>', `
       vec2 p = vW.xz, gx = dFdx(p), gy = dFdy(p); vec2 q = (p - win.xy) * win.zw; vec3 a = texture2D(s1, q).rgb, b = texture2D(s2, q).rgb;
       float mac = texture2D(tC, p * .021).g * 1.15, rag = 0.;
@@ -111,7 +113,14 @@ export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: 
         col *= 1. - .2 * smoothstep(-aw, aw, d) * (1. - smoothstep(.04, .16, d)); // grass shaded where it meets the curb
       }
       #endif
-      col *= .70 + .42 * mac; if (off > .01) { vec3 a = max(texture2D(around, vec2(p.x + 1800., 1800. - p.y) / 3600.).rgb - ${AERIAL_GRADE.black}, 0.) * ${AERIAL_GRADE.gain.toFixed(3)}; a = max(mix(vec3(dot(a, vec3(.2126, .7152, .0722))), a, ${AERIAL_GRADE.sat.toFixed(3)}), 0.); col = mix(col, a, off); } /* same grade as the surrounding tiles, so the seam does not change tone */ diffuseColor.rgb *= col;`);
+      col *= .70 + .42 * mac; if (off > .01) { vec3 a = max(texture2D(around, vec2(p.x + 1800., 1800. - p.y) / 3600.).rgb - ${AERIAL_GRADE.black}, 0.) * ${AERIAL_GRADE.gain.toFixed(3)}; a = max(mix(vec3(dot(a, vec3(.2126, .7152, .0722))), a, ${AERIAL_GRADE.sat.toFixed(3)}), 0.); col = mix(col, a, off); } /* same grade as the surrounding tiles, so the seam does not change tone */ diffuseColor.rgb *= col;
+      #ifndef FAR_GROUND
+      // Rain: paved surfaces darken and take a sky-coloured sheen at grazing angles; small rings spread where drops land. Lawns and beds only darken a little.
+      if (wet > .001) { float hard = (1. - soft) * (1. - off); diffuseColor.rgb *= mix(1., mix(.88, .52, hard), wet);
+        vec3 Vw = normalize(cameraPosition - vW); float fr = .04 + .96 * pow(1. - clamp(Vw.y, 0., 1.), 5.);
+        vec2 cell = floor(p * 1.6), lp = fract(p * 1.6) - .5; float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453), ph = fract(rt * .9 + h), ring = smoothstep(.03, 0., abs(length(lp) - ph * .28)) * (1. - ph) * (1. - ph);
+        wetSheen = wetSky * (fr * .42 + ring * .05 * step(.55, h)) * hard * wet; }
+      #endif`);
   };
   if (far) { mat.defines = { FAR_GROUND: '' }; mat.customProgramCacheKey = () => 'far-ground'; }
   return mat;
