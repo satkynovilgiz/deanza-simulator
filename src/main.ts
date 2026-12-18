@@ -21,7 +21,7 @@ import { CampusMap } from './ui/map';
 import { CampusBuilder } from './world/buildings';
 import { loadSurroundings } from './world/context';
 import { centroid, parseManifest, pointInPoly, type P2 } from './world/data';
-import { buildingMaterials, groundMaterial, loadTextures, wind } from './world/materials';
+import { buildingMaterials, FILES as TEX_FILES, groundMaterial, loadTextures, wind } from './world/materials';
 import { buildProps, FOUNTAIN, signBatch } from './world/props';
 import { grandstand, parking, sports } from './world/site';
 import { crownOf, ViewCache, type Crown, type Solid } from './map3d/viewpoint';
@@ -58,7 +58,7 @@ async function fetchOk(u: string) { const r = await fetch(BASE + u).catch(() => 
 async function bitmap(u: string) { const b = await createImageBitmap(await (await fetchOk(u)).blob(), { colorSpaceConversion: 'none' }), c = document.createElement('canvas'); c.width = b.width; c.height = b.height; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0); return { c, d: g.getImageData(0, 0, b.width, b.height) }; }
 
 async function boot() {
-  const bar = $<HTMLElement>('#bar i'), txt = $('#loadtext'); let done = 0; const total = 22, tick = () => { done++; bar.style.width = `${Math.min(100, (done / total) * 100)}%`; };
+  const bar = $<HTMLElement>('#bar i'), txt = $('#loadtext'); let done = 0; const total = 8 + TEX_FILES.length, tick = () => { done++; bar.style.width = `${Math.min(100, (done / total) * 100)}%`; };
   const canvas = $<HTMLCanvasElement>('#view'); let r: THREE.WebGLRenderer;
   try { if (params.has('2d')) throw new Error('2D map requested'); r = new THREE.WebGLRenderer({ canvas, antialias: Q[S.quality].aa, powerPreference: 'high-performance' }); } catch { throw new NoWebGL(); }
   let q: (typeof Q)[Quality] = Q[S.quality]; const AA = q.aa, DENS = q.dens; r.setPixelRatio(Math.min(devicePixelRatio, q.dpr)); /* reading each shader's log on first use blocks until the driver finishes it (up to a second when walking starts); development builds still check */ r.debug.checkShaderErrors = import.meta.env.DEV; r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; r.info.autoReset = false;

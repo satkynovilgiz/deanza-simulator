@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import type { Mat } from './mesher';
 import type { Manifest } from './data';
 import { around } from './context';
+import { macroVariation, PBR_FILES } from './pbr';
 export interface Tex { [k: string]: THREE.Texture }
-const FILES = ['stucco', 'stucco_n', 'tile', 'tile_n', 'paver', 'concrete', 'asphalt', 'grass', 'mulch', 'slats', 'bark', 'leaf_broad', 'leaf_small', 'needle'];
+export const FILES = [...new Set(['stucco', 'stucco_n', 'tile', 'tile_n', 'paver', 'concrete', 'asphalt', 'grass', 'mulch', 'slats', 'bark', 'leaf_broad', 'leaf_small', 'needle', ...PBR_FILES])];
 export async function loadTextures(base: string, aniso: number, done: () => void): Promise<Tex> {
   const l = new THREE.TextureLoader(), out: Tex = {};
   await Promise.all(FILES.map(async (f) => {
     const t = await l.loadAsync(`${base}tex/${f}.webp`).catch(() => { throw new Error(`Could not load texture ${f}`); });
-    t.wrapS = t.wrapT = /leaf|needle/.test(f) ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.colorSpace = f.endsWith('_n') ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.anisotropy = aniso; out[f] = t; done();
+    t.wrapS = t.wrapT = /leaf|needle/.test(f) ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.colorSpace = /_(n|r)$/.test(f) ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.anisotropy = aniso; out[f] = t; done();
   }));
   return out;
 }
@@ -23,7 +24,16 @@ function litWindows(mat: THREE.MeshStandardMaterial) {
   mat.onBeforeCompile = (s) => {
     s.uniforms.glow = glow; s.uniforms.inside = interior;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform float glow, inside;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform float glow, inside;')
+      // panes are not perfectly flat: a tiny tilt per 1.25 m pane breaks the reflection into slightly different pieces, as real glazing does
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { vec3 Nw = normalize(cross(dFdx(vWp), dFdy(vWp))); vec3 Tw = abs(Nw.y) > .9 ? vec3(1., 0., 0.) : normalize(cross(vec3(0., 1., 0.), Nw)); vec2 pc = floor(vec2(dot(vWp, Tw), vWp.y) / vec2(1.25, 1.6));
+        float a = fract(sin(dot(pc, vec2(41.3, 17.9))) * 9173.1) - .5, b = fract(sin(dot(pc, vec2(7.7, 93.1))) * 3591.7) - .5; normal = normalize(normal + (viewMatrix * vec4(Tw * a * .035 + vec3(0., b * .025, 0.), 0.)).xyz); }`)
+      // a soft shadow line inside each frame, where the mullion shades the glass
+      .replace('#include <opaque_fragment>', `{ vec3 Nw = normalize(cross(dFdx(vWp), dFdy(vWp))); vec3 Tw = abs(Nw.y) > .9 ? vec3(1., 0., 0.) : normalize(cross(vec3(0., 1., 0.), Nw)); vec2 pl = fract(vec2(dot(vWp, Tw), vWp.y) / vec2(1.25, 1.6));
+        float e = min(min(pl.x, 1. - pl.x) * 1.25, min(pl.y, 1. - pl.y) * 1.6); outgoingLight *= mix(.62, 1., smoothstep(.0, .09, e)); }
+      #include <opaque_fragment>`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       {
         vec3 V = normalize(vWp - cameraPosition), N = normalize(cross(dFdx(vWp), dFdy(vWp))); if (dot(N, V) > 0.) N = -N;
         vec3 T = abs(N.y) > .9 ? vec3(1., 0., 0.) : normalize(cross(vec3(0., 1., 0.), N));
@@ -44,13 +54,13 @@ function litWindows(mat: THREE.MeshStandardMaterial) {
 export function buildingMaterials(t: Tex): Record<Mat, THREE.MeshStandardMaterial> {
   const rep = (x: THREE.Texture, s: number) => { const c = x.clone(); c.repeat.set(s, s); return c; };
   return {
-    stucco: new THREE.MeshStandardMaterial({ color: new THREE.Color(1.18, 1.14, 1.1), map: rep(t.stucco, 0.4), normalMap: rep(t.stucco_n, 0.6), normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.95, vertexColors: true }),
-    tile: new THREE.MeshStandardMaterial({ map: t.tile, normalMap: t.tile_n, roughness: 0.88, vertexColors: true }),
+    stucco: macroVariation(new THREE.MeshStandardMaterial({ color: new THREE.Color(1.18, 1.14, 1.1), map: rep(t.stucco, 0.4), normalMap: rep(t.stucco_n, 0.6), normalScale: new THREE.Vector2(0.45, 0.45), roughnessMap: rep(t.stucco_r, 0.4), roughness: 1, vertexColors: true }), 0.06),
+    tile: macroVariation(new THREE.MeshStandardMaterial({ map: t.tile, normalMap: t.tile_n, roughness: 0.88, vertexColors: true }), 0.05),
     plain: new THREE.MeshStandardMaterial({ roughness: 0.75, vertexColors: true }),
-    glass: litWindows(new THREE.MeshStandardMaterial({ color: 0x07090a, roughness: 0.05, metalness: 0, envMapIntensity: 1.15 })),
+    glass: litWindows(new THREE.MeshStandardMaterial({ color: 0x07090a, roughness: 0.06, metalness: 0, envMapIntensity: 0.95 })),
     slats: new THREE.MeshStandardMaterial({ color: new THREE.Color(1.9, 1.85, 1.8), map: t.slats, roughness: 0.85, vertexColors: true }),
     panel: new THREE.MeshStandardMaterial({ color: 0x1c2f4d, roughness: 0.22, metalness: 0.35, envMapIntensity: 0.9 }),
-    concrete: new THREE.MeshStandardMaterial({ map: rep(t.concrete, 1 / 3), roughness: 0.95, vertexColors: true }),
+    concrete: macroVariation(new THREE.MeshStandardMaterial({ map: rep(t.concrete, 1 / 3), normalMap: rep(t.concrete_n, 1 / 3), normalScale: new THREE.Vector2(0.35, 0.35), roughnessMap: rep(t.concrete_r, 1 / 3), roughness: 1, vertexColors: true }), 0.08),
   };
 }
 /** `far`: the same surfaces for views from the air, using each texture's average colour instead of its detail (much cheaper per pixel) */

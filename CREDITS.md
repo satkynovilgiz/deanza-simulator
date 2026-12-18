@@ -9,7 +9,8 @@ Independent student project. Unofficial, not affiliated with or endorsed by De A
 | Buildings around the campus | © OpenStreetMap contributors | ODbL 1.0, including the derived `public/context/buildings.json` |
 | Terrain around the campus | U.S. Geological Survey, 3DEP | Public domain |
 | Vegetation mask, roof colours, aerial image around the campus | USDA NAIP aerial imagery, served by the USGS | Public domain. A colour-adjusted copy ships in `public/context/` |
-| Models, textures, sounds, code | Made for this project (`tools/make_textures.py`, `src/`) | No licence chosen yet |
+| Models, textures, sounds, code | Made for this project: textures by `tools/make_textures.py` and `tools/make_textures_pbr.py` (procedural, no photo or third-party source), the Library model by `tools/landmarks/export.ts`, everything else in `src/` | No licence chosen yet |
+| Poly Haven, ambientCG | Considered for PBR textures (both CC0). Not used: the procedural maps were enough, and this keeps every asset in the repository reproducible | — |
 | Three.js | https://threejs.org | MIT |
 | Rapier | https://rapier.rs | Apache-2.0 |
 
