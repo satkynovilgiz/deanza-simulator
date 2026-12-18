@@ -39,6 +39,9 @@ const VIEWS = [
   { name: '29-fountain-night', eye: [-2, 4.2, 9], look: [6, 0.6, -6], time: 'night' },
   { name: '30-planetarium-east', at: 'Planetarium', dist: 75, az: 270, tilt: 74 },
   { name: '31-kirsch', at: 'Kirsch Center', dist: 120, az: 160, tilt: 64 },
+  // Phase 5 additions
+  { name: '32-bike-rack', eye: [15.5, 1.7, -43.5], look: [9.4, 0.4, -48.2] },
+  { name: '33-cars-close', eye: [232, 2.2, -160], look: [250, 0.6, -178] },
 ].filter((v) => !only.length || only.some((o) => v.name.includes(o)));
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const open = async (phone) => {
