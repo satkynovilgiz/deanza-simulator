@@ -31,7 +31,7 @@ describe('schedule', () => {
     expect(minutes('17:30')).toBe(1050); expect(Number.isNaN(minutes('25:00'))).toBe(true); expect(clock12('17:30')).toBe('5:30 PM'); expect(clock12('00:05')).toBe('12:05 AM');
     const s = new Schedule(new Mem()); s.put({ ...PHYS, days: [3] }); s.put(LAB); const [l] = legs(s.day(3)); expect(l.gap).toBe(75);
     expect(walkMinutes(390)).toBe(5); expect(walkMinutes(390, 1)).toBe(7); expect(walkMinutes(10)).toBe(1);
-    expect(fit(10, 4)).toBe('ok'); expect(fit(10, 7)).toBe('tight'); expect(fit(10, 12)).toBe('late'); expect(fit(null, 4)).toBe('unknown');
+    expect(fit(10, 4)).toBe('ok'); expect(fit(10, 7)).toBe('tight'); expect(fit(10, 12)).toBe('late'); expect(fit(null, 4)).toBe('unknown'); expect(fit(-45, 4)).toBe('overlap');
   });
 });
 

@@ -5,6 +5,9 @@ import { Labels, type LabelItem } from './map3d/labels';
 import { OrbitCamera, type Pose } from './map3d/orbit';
 import { pickBuilding } from './map3d/pick';
 import { Navigator, progress, type Place, type Route } from './nav';
+import { locate } from './rooms';
+import { Schedule } from './schedule';
+import { ClassesPanel } from './ui/classes';
 import { areas, kindOf, rank, shortName } from './places';
 import { Avatar, Bicycle } from './sim/avatar';
 import { Input, type Settings } from './sim/input';
@@ -110,8 +113,8 @@ async function boot() {
   };
   const clear = () => { route = null; dest = null; ribbon.visible = pin.visible = false; mini.route = null; mini.dest = null; $('#guide').hidden = true; wake(); };
   const clearLine = pavedLine(ph, ter);
-  const go = (p: Place, ns: boolean) => {
-    const to = nav.approach(p), f: P2 = [player.pos.x, -player.pos.z], x0 = nav.route(f, to, ns), x = x0 && nav.straighten(x0, clearLine); dest = p; noSteps = ns; mini.dest = to; pin.position.set(to[0], surfaceY(...to) + 2.6, -to[1]); pin.visible = true; wake();
+  const go = (p: Place, ns: boolean, from?: P2) => {
+    const to = nav.approach(p), f: P2 = from ?? [player.pos.x, -player.pos.z], x0 = nav.route(f, to, ns), x = x0 && nav.straighten(x0, clearLine); dest = p; noSteps = ns; mini.dest = to; pin.position.set(to[0], surfaceY(...to) + 2.6, -to[1]); pin.visible = true; wake();
     if (!x) { route = null; mini.route = null; ribbon.visible = false; $('#guide').hidden = true; return ns ? 'No mapped route avoids steps. The destination marker is still shown.' : 'No connected path is mapped to this place. The destination marker is still shown.'; }
     route = x; mini.route = x; ribbon.visible = true; $('#gname').textContent = p.name; $('#guide').hidden = false; drawRoute(x.pts); uiT = 1; return null;
   };
@@ -160,6 +163,14 @@ async function boot() {
     },
   });
 
+  // ---- Find My Class: the student's own schedule, kept in this browser; routes run between building entrances on the mapped paths
+  const classes = new ClassesPanel(new Schedule(), {
+    buildings: nav.places.filter((p) => p.b), locate: (c, chosen) => locate(nav, c, chosen),
+    show: (p) => { if (mode !== 'map') toMap(); ui.choose(p); },
+    route: (a, b) => { if (mode !== 'map') toMap(); const e = go(b, false, nav.approach(a)); if (e) return e; frameBox(route!.pts, 190, 1.9, 0.7); return route!.length; },
+    measure: (a, b) => nav.route(nav.approach(a), nav.approach(b))?.length ?? null,
+    walk: (p) => walk(p), toggled: () => wake(),
+  });
   // ---- optional guided tour: uses the landmark camera, waits at each stop, and pauses as soon as the user moves the map
   const tour = new TourState(STOPS.length), tourEl = $('#tour'), tPause = $('#tpause');
   const tourButtons = () => { tPause.textContent = tour.paused ? 'Resume' : 'Pause'; tPause.setAttribute('aria-pressed', String(tour.paused)); ($('#tprev') as HTMLButtonElement).disabled = tour.i <= 0; $('#tnext').textContent = tour.i >= STOPS.length - 1 ? 'Finish' : 'Next'; const s = STOPS[tour.i]; ($('#twalk') as HTMLButtonElement).disabled = !s || !(s.find || s.walk); };
@@ -344,7 +355,7 @@ async function boot() {
   if (asked) { linked = nav.bySlug(asked); if (!linked) setTimeout(() => hint(`That link names a place we don't have (“${asked.slice(0, 40)}”). Showing the whole campus.`, 6), 900); }
   else try { if (location.hash.length > 1) linked = nav.search(decodeURIComponent(location.hash.slice(1)))[0]?.place ?? null; } catch { /* malformed link */ }
   setTimeout(() => { $('#load').classList.add('gone'); setTimeout(() => ($('#load').hidden = true), 750); if (linked) ui.choose(linked); else if (!ui.selected) orbit.flyTo(overview()); }, 60);
-  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, hl: { hover: hoverFx, pick: pickFx, match: matchFx }, models, park, furn, rain, setWeather: (w: typeof S.weather) => { S.weather = w; sky.setWeather(w); }, setClock: (h: number, today = false) => { S.clock = h; S.realSun = today; setClock(); }, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get jetOn() { return jetOn; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, tour, startTour, viewOf: (n: string) => { const p = nav.search(n)[0]?.place; return p?.b ? viewOf(p) : null; }, viewCache, crowns, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
+  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, hl: { hover: hoverFx, pick: pickFx, match: matchFx }, models, park, furn, rain, classes, setWeather: (w: typeof S.weather) => { S.weather = w; sky.setWeather(w); }, setClock: (h: number, today = false) => { S.clock = h; S.realSun = today; setClock(); }, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get jetOn() { return jetOn; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, tour, startTour, viewOf: (n: string) => { const p = nav.search(n)[0]?.place; return p?.b ? viewOf(p) : null; }, viewCache, crowns, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
 }
 
 async function flat(notice: string) { const m = parseManifest(await (await fetchOk('world/campus.json')).json()), f = startFlat(m, { e: SPAWN.x, n: -SPAWN.z }, notice); if (params.has('test')) Object.assign(window, { __flat: f }); }

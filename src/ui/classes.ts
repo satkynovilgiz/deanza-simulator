@@ -1,0 +1,94 @@
+import type { Place } from '../nav';
+import type { Located } from '../rooms';
+import { clock12, DAY_NAMES, DAY_SHORT, fit, legs, Schedule, walkMinutes, WALK_SPEED, type ClassEntry } from '../schedule';
+
+/** what the panel needs from the map; the panel itself knows nothing about 3D */
+export interface ClassHost {
+  buildings: Place[];
+  locate(code: string, chosen: Place | null): Located;
+  /** shows a place on the map (selects it and frames it) */ show(p: Place): void;
+  /** draws a walking route between two places; metres, or a reason there is none */ route(a: Place, b: Place): number | string;
+  /** a route length without drawing it */ measure(a: Place, b: Place): number | null;
+  /** enters walking mode at a place */ walk(p: Place): void;
+  /** the panel opened or closed */ toggled(open: boolean): void;
+}
+const el = <K extends keyof HTMLElementTagNameMap>(t: K, cls = '', text = '') => { const e = document.createElement(t); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+const btn = (text: string, cls = '', label = '') => { const b = el('button', cls, text); b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
+const SPEEDS: [string, number][] = [['Slow (1.0 m/s)', 1.0], ['Average (1.3 m/s)', WALK_SPEED], ['Brisk (1.6 m/s)', 1.6]], SKEY = 'deanza.walkspeed';
+const CONF = { room: ['Room placed', 'ok'], building: ['Building only', 'warn'], unknown: ['Not found', 'bad'] } as const;
+
+/**
+ * Find My Class: a compact panel over the map. Today and Week views, add, edit and delete, locate a class, route between consecutive classes,
+ * preview a class on foot. Schedules stay in this browser. Walking times are estimates and are always labelled so.
+ */
+export class ClassesPanel {
+  root = document.getElementById('classes')!; open = false; private view: 'today' | 'week' = 'today'; private editing: ClassEntry | null | 'new' = null; private speed: number;
+  constructor(public sched: Schedule, private host: ClassHost, private now = () => new Date()) {
+    this.speed = +(localStorage.getItem(SKEY) ?? WALK_SPEED) || WALK_SPEED;
+    document.getElementById('classbtn')!.onclick = () => this.toggle(true);
+    this.root.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (this.editing) { this.editing = null; this.render(); } else this.toggle(false); } });
+  }
+  toggle(on: boolean) { this.open = on; this.root.hidden = !on; document.body.classList.toggle('classing', on); this.host.toggled(on); if (on) { this.render(); (this.root.querySelector('h2') as HTMLElement | null)?.focus(); } else document.getElementById('classbtn')?.focus(); }
+  private place(e: ClassEntry) { return this.host.locate(e.room, this.host.buildings.find((b) => b.id === e.building) ?? null); }
+  render() {
+    const r = this.root; r.replaceChildren();
+    const head = el('header'), h = el('h2', '', 'Find My Class'); h.id = 'classes-h'; h.tabIndex = -1; const x = btn('Close', 'close', 'Close Find My Class'); x.onclick = () => this.toggle(false); head.append(h, x); r.append(head);
+    if (this.editing) { r.append(this.form(this.editing === 'new' ? null : this.editing)); return; }
+    const tabs = el('div', 'tabs'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Show');
+    for (const [k, t] of [['today', 'Today'], ['week', 'Week']] as const) { const b = btn(t); b.setAttribute('aria-pressed', String(this.view === k)); b.onclick = () => { this.view = k; this.render(); }; tabs.append(b); }
+    const add = btn('Add class', 'primary'); add.onclick = () => { this.editing = 'new'; this.render(); }; tabs.append(add); r.append(tabs);
+    const list = el('div', 'list');
+    if (!this.sched.items.length) list.append(el('p', 'empty', 'Add your classes to find each room’s building, see routes between them and check passing periods.'));
+    else if (this.view === 'today') { const d = this.now().getDay(), items = this.sched.day(d); list.append(el('h3', '', `Today, ${DAY_NAMES[d]}`)); if (items.length) this.dayList(list, items); else { const next = [1, 2, 3, 4, 5, 6, 7].map((k) => (d + k) % 7).find((k) => this.sched.day(k).length); list.append(el('p', 'empty', next === undefined ? 'No classes today.' : `No classes today. Next: ${DAY_NAMES[next]}.`)); } }
+    else for (const w of this.sched.week()) { list.append(el('h3', '', w.name)); this.dayList(list, w.items); }
+    r.append(list);
+    const foot = el('div', 'foot'), lab = el('label', '', 'Walking speed '), sel = el('select'); for (const [t, v] of SPEEDS) { const o = el('option', '', t); o.value = String(v); o.selected = Math.abs(v - this.speed) < 0.01; sel.append(o); }
+    sel.onchange = () => { this.speed = +sel.value; localStorage.setItem(SKEY, sel.value); this.render(); }; lab.append(sel);
+    foot.append(lab, el('p', 'fine', 'Saved only in this browser; nothing is uploaded. Walking times are estimates from mapped path length and the speed above, not measured times, and end at the building entrance.')); r.append(foot);
+  }
+  private dayList(list: HTMLElement, items: ClassEntry[]) {
+    const ls = legs(items);
+    items.forEach((e, i) => {
+      list.append(this.row(e));
+      const l = ls[i]; if (!l) return; const a = this.place(l.from).place, b = this.place(l.to).place, leg = el('div', 'leg');
+      if (!a || !b) { leg.textContent = 'Walk time unknown: one of these rooms is not on the map.'; list.append(leg); return; }
+      const m = a === b ? 0 : this.host.measure(a, b), w = m === null ? null : m === 0 ? 0 : walkMinutes(m, this.speed), f = fit(l.gap, w);
+      const txt = m === null ? 'No mapped route between these buildings.' : m === 0 ? 'Same building.' : `About ${w} min walk (${Math.round(m)} m), estimated.`;
+      const gap = l.gap === null ? ' Add an end time to check the break.' : l.gap < 0 ? ` These classes overlap by ${-l.gap} min.` : ` ${l.gap} min between classes.`; leg.append(el('span', '', txt + gap));
+      if (f === 'tight' || f === 'late' || f === 'overlap') { const t = el('strong', `fit ${f === 'tight' ? 'tight' : 'late'}`, f === 'overlap' ? 'Times overlap' : f === 'late' ? 'Walk is longer than the break' : 'Short passing period'); leg.append(' ', t); }
+      if (m) { const go = btn('Route', 'small', `Route from ${l.from.course} to ${l.to.course}`); go.onclick = () => { const res = this.host.route(a, b); if (typeof res === 'string') this.say(res); }; leg.append(' ', go); }
+      list.append(leg);
+    });
+  }
+  private row(e: ClassEntry) {
+    const loc = this.place(e), row = el('article', 'cls'), [chip, tone] = CONF[loc.confidence];
+    const t = el('div', 'top'); t.append(el('strong', '', e.course), el('span', 'when', `${e.days.map((d) => DAY_SHORT[d]).join(' ')} · ${clock12(e.start)}${e.end ? `–${clock12(e.end)}` : ''}`)); row.append(t);
+    const w = el('div', 'where'); w.append(el('span', '', `${e.room || 'No room'}${loc.place ? ` · ${loc.place.name}` : ''}`), el('span', `conf ${tone}`, chip)); row.append(w);
+    const note = el('p', 'fine', loc.message); row.append(note); if (e.notes) row.append(el('p', 'notes', e.notes));
+    const acts = el('div', 'acts');
+    if (loc.place) { const s = btn('Show', '', `Show ${e.course} on the map`); s.onclick = () => this.host.show(loc.place!); const wk = btn('Walk there', '', `Preview ${e.course} on foot`); wk.onclick = () => { this.toggle(false); this.host.walk(loc.place!); }; acts.append(s, wk); }
+    const ed = btn('Edit', '', `Edit ${e.course}`); ed.onclick = () => { this.editing = e; this.render(); };
+    const del = btn('Delete', 'quiet', `Delete ${e.course}`); del.onclick = () => { if (del.dataset.sure) { this.sched.remove(e.id); this.render(); this.say(`${e.course} deleted.`); } else { del.dataset.sure = '1'; del.textContent = 'Confirm delete'; del.setAttribute('aria-label', `Confirm delete ${e.course}`); } };
+    acts.append(ed, del); row.append(acts); return row;
+  }
+  private form(e: ClassEntry | null) {
+    const f = el('form', 'cform'); f.noValidate = true; const field = (label: string, input: HTMLElement) => { const l = el('label', '', label); l.append(input); f.append(l); return input; };
+    const course = field('Course', Object.assign(el('input'), { name: 'course', value: e?.course ?? '', placeholder: 'PHYS 4B', autocomplete: 'off', required: true })) as HTMLInputElement;
+    const room = field('Room', Object.assign(el('input'), { name: 'room', value: e?.room ?? '', placeholder: 'S35', autocomplete: 'off' })) as HTMLInputElement;
+    const bsel = el('select'); bsel.name = 'building'; const o0 = el('option', '', 'Work it out from the room code'); o0.value = ''; bsel.append(o0);
+    for (const p of [...this.host.buildings].sort((a, b) => a.name.localeCompare(b.name))) { const o = el('option', '', p.b?.ref && !p.name.includes(p.b.ref) ? `${p.name} (${p.b.ref})` : p.name); o.value = p.id; o.selected = p.id === e?.building; bsel.append(o); }
+    field('Building', bsel); const hint = el('p', 'fine'); hint.setAttribute('aria-live', 'polite'); f.append(hint);
+    const upd = () => { const l = this.host.locate(room.value, this.host.buildings.find((b) => b.id === bsel.value) ?? null); hint.textContent = l.message; hint.dataset.conf = l.confidence; }; room.oninput = upd; bsel.onchange = upd; upd();
+    const days = el('fieldset', 'days'); days.append(el('legend', '', 'Days')); const boxes = DAY_SHORT.map((d, i) => { const l = el('label', 'check'), c = el('input'); c.type = 'checkbox'; c.value = String(i); c.checked = !!e?.days.includes(i); l.append(c, ` ${d}`); l.title = DAY_NAMES[i]; days.append(l); return c; }); f.append(days);
+    const times = el('div', 'times'); f.append(times); const tf = (label: string, v: string) => { const l = el('label', '', label), i = el('input'); i.type = 'time'; i.value = v; l.append(i); times.append(l); return i; };
+    const start = tf('Starts', e?.start ?? ''), end = tf('Ends (optional)', e?.end ?? '');
+    const notes = field('Notes (optional)', Object.assign(el('input'), { name: 'notes', value: e?.notes ?? '', maxLength: 200, autocomplete: 'off' })) as HTMLInputElement;
+    const err = el('p', 'err'); err.setAttribute('role', 'alert'); f.append(err);
+    const acts = el('div', 'acts'), save = btn(e ? 'Save changes' : 'Add class', 'primary'), cancel = btn('Cancel'); save.type = 'submit'; acts.append(save, cancel); f.append(acts);
+    cancel.onclick = () => { this.editing = null; this.render(); };
+    f.onsubmit = (ev) => { ev.preventDefault(); try { const c = this.sched.put({ id: e?.id, course: course.value, room: room.value, building: bsel.value || undefined, days: boxes.filter((b) => b.checked).map((b) => +b.value), start: start.value, end: end.value || undefined, notes: notes.value }); this.editing = null; if (!c.days.includes(this.now().getDay())) this.view = 'week'; this.render(); this.say(`${c.course} saved.`); } catch (x) { err.textContent = (x as Error).message; } };
+    queueMicrotask(() => course.focus()); return f;
+  }
+  /** short status for screen readers and sighted users */
+  private say(t: string) { let s = this.root.querySelector<HTMLElement>('.status'); if (!s) { s = el('p', 'status'); s.setAttribute('role', 'status'); this.root.append(s); } s.textContent = t; }
+}

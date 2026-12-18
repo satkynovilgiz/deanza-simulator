@@ -87,3 +87,24 @@ body:not([data-mode=map]) #tourbtn, .placed #tourbtn, .listing #tourbtn, .tourin
 #tour .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } #tour .acts button { min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #0d1a2626; background: none; } #tour .acts .primary { background: #8c1d2c; color: #fff; border-color: transparent; }
 .touring #place, .touring #scale { display: none; }
 @media (max-width: 720px) { #tourbtn { bottom: 140px; } #tour { bottom: calc(12px + env(safe-area-inset-bottom)); } .touring #modes { display: none; } }
+
+/* ---- Find My Class: a compact card over the map, a bottom sheet on phones */
+#classbtn { position: fixed; z-index: 3; left: var(--side); bottom: 102px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--card); box-shadow: 0 1px 2px #0d1a2633, 0 2px 8px #0d1a261f; font-size: 14px; font-weight: 600; }
+body:not([data-mode=map]) #classbtn, .touring #classbtn, .classing #classbtn, .classing #tourbtn, .photo #classbtn { display: none; }
+#classes { position: fixed; z-index: 5; left: var(--side); bottom: 14px; width: min(372px, calc(100vw - 28px)); max-height: calc(100dvh - 132px); overflow: auto; padding: 12px 14px; background: var(--card); border-radius: var(--r); box-shadow: 0 2px 6px #0d1a2633, 0 8px 28px #0d1a2629; font-size: 14px; }
+#classes header { display: flex; align-items: center; justify-content: space-between; } #classes h2 { margin: 0; font-size: 17px; } #classes h2:focus { outline: none; }
+#classes .close { min-height: 32px; padding: 0 10px; font-size: 13px; }
+#classes .tabs { display: flex; gap: 6px; margin: 10px 0 6px; } #classes .tabs button { min-height: 34px; padding: 0 12px; font-size: 13px; } #classes .tabs [aria-pressed=true] { background: var(--ink); color: #fff; border-color: var(--ink); } #classes .tabs .primary { margin-left: auto; }
+#classes h3 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--mut); }
+#classes .cls { padding: 8px 0; border-top: 1px solid var(--line); } #classes .top { display: flex; justify-content: space-between; gap: 8px; } #classes .when { color: var(--mut); font-size: 13px; white-space: nowrap; }
+#classes .where { display: flex; gap: 8px; align-items: center; margin-top: 2px; } .conf { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 9px; } .conf.ok { background: #dff3e4; color: #1d5e2f; } .conf.warn { background: #fdf0d5; color: #7a5200; } .conf.bad { background: #fbe1e1; color: #8a1f1f; }
+#classes .fine { margin: 4px 0 0; font-size: 12px; color: var(--mut); } #classes .notes { margin: 4px 0 0; font-style: italic; } #classes .empty { color: var(--mut); }
+#classes .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } #classes .acts button, #classes button.small { min-height: 32px; padding: 0 10px; font-size: 13px; } #classes button.quiet { color: #8a1f1f; }
+#classes .leg { margin: 0 0 0 10px; padding: 6px 0 6px 10px; border-left: 2px dashed var(--blue); font-size: 13px; color: var(--mut); } .fit { font-size: 12px; } .fit.tight { color: #7a5200; } .fit.late { color: #8a1f1f; }
+#classes .foot { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); } #classes .foot select { margin-left: 4px; min-height: 30px; }
+#classes .cform label { display: block; margin: 8px 0 0; font-size: 13px; font-weight: 600; } #classes .cform input:not([type=checkbox]), #classes .cform select { display: block; width: 100%; min-height: 38px; margin-top: 3px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: #fff; font-weight: 400; }
+#classes .days { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; } #classes .days legend { font-size: 13px; font-weight: 600; padding: 0 4px; } #classes .days label { margin: 0; font-weight: 400; }
+#classes .times { display: flex; gap: 8px; } #classes .times label { flex: 1; } #classes .err { color: #8a1f1f; margin: 6px 0 0; font-size: 13px; } #classes .err:empty { display: none; } #classes .status { margin: 8px 0 0; font-size: 12px; color: var(--mut); }
+#classes .fine[data-conf=unknown] { color: #8a1f1f; }
+@media (max-width: 720px) { #classbtn { bottom: 184px; } #classes { left: 0; right: 0; bottom: 0; width: auto; max-height: 64dvh; border-radius: 14px 14px 0 0; padding-bottom: calc(12px + env(safe-area-inset-bottom)); } }
+@media (prefers-reduced-motion: reduce) { #classes { scroll-behavior: auto; } }

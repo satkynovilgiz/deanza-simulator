@@ -52,6 +52,6 @@ export function locate(nav: Navigator, code: string, chosen?: Place | null, room
     const clash = guess && guess.place !== chosen ? ` The code looks like ${guess.ref}; check your schedule.` : '';
     return { place: chosen, confidence: 'building', how: 'chosen', message: `You chose ${chosen.name}. Where room ${k || '(none)'} is inside it is not verified, so directions end at the building's ${nav.verified(chosen) ? 'documented entrance' : 'nearest mapped approach'}.${clash}` };
   }
-  if (guess) return { place: guess.place, confidence: 'building', how: 'code', message: `${k} is probably room ${guess.room} of ${guess.ref} (${guess.place.name}): room codes start with the building code. The room's position inside is not verified, so directions end at the building's ${nav.verified(guess.place) ? 'documented entrance' : 'nearest mapped approach'}.` };
+  if (guess) return { place: guess.place, confidence: 'building', how: 'code', message: `${k} is probably room ${guess.room} of ${guess.place.name === guess.ref ? guess.ref : `${guess.ref} (${guess.place.name})`}: room codes start with the building code. The room's position inside is not verified, so directions end at the building's ${nav.verified(guess.place) ? 'documented entrance' : 'nearest mapped approach'}.` };
   return { place: null, confidence: 'unknown', how: 'none', message: k ? `Room ${k} could not be matched to a mapped building. Choose the building yourself, or check the code on your schedule.` : 'No room entered. Choose a building to see it on the map.' };
 }

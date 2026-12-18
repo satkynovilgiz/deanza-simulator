@@ -52,6 +52,6 @@ export const legs = (day: ClassEntry[]): Leg[] => day.slice(1).map((to, i) => { 
 /** Estimated walking time in whole minutes (rounded up) for a route length. An estimate from mapped path length and an average speed,
  *  not a measured time: it leaves out doors, stairs inside buildings, crowds and waiting at crossings. */
 export const walkMinutes = (metres: number, speed = WALK_SPEED) => Math.max(1, Math.ceil(metres / speed / 60));
-export type Fit = 'ok' | 'tight' | 'late' | 'unknown';
+export type Fit = 'ok' | 'tight' | 'late' | 'overlap' | 'unknown';
 /** whether a passing period leaves enough time: `late` when the walk alone is longer than the gap */
-export function fit(gap: number | null, walk: number | null): Fit { if (gap === null || walk === null) return 'unknown'; if (walk > gap) return 'late'; return gap - walk < MARGIN_MIN ? 'tight' : 'ok'; }
+export function fit(gap: number | null, walk: number | null): Fit { if (gap !== null && gap < 0) return 'overlap'; if (gap === null || walk === null) return 'unknown'; if (walk > gap) return 'late'; return gap - walk < MARGIN_MIN ? 'tight' : 'ok'; }
