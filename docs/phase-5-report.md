@@ -63,7 +63,7 @@ Before and after use the same camera, viewport, time and quality, from the Phase
 | 07 Science Center | `08-science-center` |
 | 08 Fountain | `05-fountain` |
 | 09 Parking lot | `25-parking-lot`, `33-cars-close` |
-| 10 Street intersection | not captured (no fixed camera yet) |
+| 10 Street intersection | `44-intersection`, `45-intersection-map`: Stevens Creek Blvd at Stelling Rd. Outside the campus the street is still the aerial photo draped on terrain, blurry at eye level; this is the main gap left in Task 7 |
 | 11 Tree close-up | `12-tree` |
 | 12 Building windows | `03-library-entrance`, `37-overcast` |
 | 13 Pavement | `11-pavement` |
