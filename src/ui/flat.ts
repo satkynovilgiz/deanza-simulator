@@ -23,7 +23,23 @@ export function startFlat(m: Manifest, start: { e: number; n: number }, notice: 
   }, $('#find'));
   for (const id of ['#c-north', '#c-tilt', '#c-time']) $(id).hidden = true; $('#c-in').onclick = () => { map.zoom(1.4); map.draw(); }; $('#c-out').onclick = () => { map.zoom(1 / 1.4); map.draw(); }; $('#c-home').onclick = home;
   $('#explore').hidden = $('#credit').hidden = false; $('#load').hidden = true; $('#credits').onclick = () => $<HTMLDialogElement>('#dlg-credits').showModal(); $('#dlg-credits .close').onclick = () => $<HTMLDialogElement>('#dlg-credits').close();
-  showNotice(notice); home(); return { nav, map, ui };
+  // Find My Class: the same panel and schedule as the 3D map, loaded on first use so the flat map's first download stays small.
+  // Show and route use this map; there is no walking mode here.
+  const cb = $<HTMLButtonElement>('#classbtn'); let classes: { toggle(on: boolean): void } | null = null;
+  cb.onclick = async () => {
+    if (classes) { classes.toggle(true); return; } cb.disabled = true; cb.classList.add('busy');
+    try {
+      const [{ ClassesPanel }, { Schedule }, { locate }] = await Promise.all([import('./classes'), import('../schedule'), import('../rooms')]);
+      const draw = (a: Place, b: Place) => { const r = nav.route(nav.approach(a), nav.approach(b)); map.dest = nav.approach(b); map.route = r; map.draw(); return r; };
+      classes = new ClassesPanel(new Schedule(), {
+        buildings: nav.places.filter((p) => p.b), locate: (c, chosen) => locate(nav, c, chosen), show: (p) => ui.choose(p),
+        route: (a, b) => { const r = draw(a, b); return r ? r.length : 'No connected path is mapped between these buildings.'; },
+        measure: (a, b) => nav.route(nav.approach(a), nav.approach(b))?.length ?? null, toggled: () => map.draw(),
+      });
+      classes.toggle(true);
+    } catch { showNotice('Find My Class could not be loaded. Check the connection and try again.'); } finally { cb.disabled = false; cb.classList.remove('busy'); }
+  };
+  showNotice(notice); home(); return { nav, map, ui, get classes() { return classes; } };
 }
 
 /** The fallback notice is announced once (role=status) and stays up to six seconds, or until the first tap, click or key press,

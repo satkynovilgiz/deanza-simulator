@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vitest/config';
+import { offline } from './tools/offline';
 
 /** Rapier's compatibility build inlines its 3.1 MB WebAssembly as a base64 string (4.1 MB of text that gzips poorly and has to be
  *  decoded on the main thread). For production builds, point its loader at the .wasm file the same package ships, which the browser
@@ -20,7 +21,7 @@ function rapierWasmFile(): Plugin {
 export default defineConfig({
   base: './',
   server: { port: 5173 },
-  plugins: [rapierWasmFile()],
+  plugins: [rapierWasmFile(), offline()],
   build: { target: 'es2022', rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]build[\\/]/ }] } } } },
   test: { include: ['tests/*.test.ts'] },
 });

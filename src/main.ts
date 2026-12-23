@@ -1,3 +1,4 @@
+import { bindOfflineSettings } from './offline/client';
 import * as THREE from 'three';
 import { Sound } from './audio';
 import { Highlight } from './map3d/highlight';
@@ -284,7 +285,7 @@ async function boot() {
   /** photography mode: hides every control and label; the data attribution stays, as its licences require */
   const photo = (on: boolean) => { document.body.classList.toggle('photo', on); $('#photo-exit').hidden = !on; if (on) { ui.choose(null); hint('Photography mode. Press H or use the button to show the interface.', 3); } redraw(); dirty = true; wake(); };
   $('#photo-exit').onclick = () => photo(false); $('#p-photo').onclick = () => { $<HTMLDialogElement>('#dlg-pause').close(); photo(true); };
-  $('#m-map').onclick = toMap; $('#m-walk').onclick = () => walk(null); $('#m-set').onclick = () => show('#dlg-pause'); $('#credits').onclick = () => show('#dlg-credits'); $('#p-look').onclick = look; $('#p-reset').onclick = () => { $<HTMLDialogElement>('#dlg-pause').close(); player.restore(); }; $('#gstop').onclick = clear;
+  $('#m-map').onclick = toMap; $('#m-walk').onclick = () => walk(null); let offlineUI: (() => Promise<void>) | null = null; $('#m-set').onclick = () => { show('#dlg-pause'); offlineUI ??= bindOfflineSettings($('#offline')); void offlineUI(); }; $('#credits').onclick = () => show('#dlg-credits'); $('#p-look').onclick = look; $('#p-reset').onclick = () => { $<HTMLDialogElement>('#dlg-pause').close(); player.restore(); }; $('#gstop').onclick = clear;
   const overview = (): Pose => ({ ...OVERVIEW, dist: innerWidth < innerHeight ? 1350 : OVERVIEW.dist });
   $('#c-north').onclick = () => orbit.face(0); $('#c-tilt').onclick = () => orbit.face(orbit.cur.az, orbit.cur.tilt > 0.15 ? 0 : 0.9); $('#c-in').onclick = () => orbit.flyTo({ dist: orbit.goal.dist / 1.7 }); $('#c-out').onclick = () => orbit.flyTo({ dist: orbit.goal.dist * 1.7 }); $('#c-home').onclick = () => orbit.flyTo(overview());
   // time of day: a short menu rather than cycling through eight presets

@@ -19,6 +19,88 @@ const hit = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(s
   return t === e || e.contains(t) ? 'ok' : `blocked by ${t?.id || t?.className || t?.tagName}`; }, sel);
 const overflow = (p) => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth);
 const sections = {
+  /** Installable app and offline use, on a private copy of the build served by this test (so it can go offline and publish a new
+   *  deployment): manifest and icons, the automatic core, offline start on the flat map with search and Find My Class, the optional
+   *  3D download with its size, a 3D start offline, removing the download without touching local data, and a new deployment
+   *  reaching a returning visitor through the update notice. */
+  async offline() {
+    const fs = await import('node:fs'), path = await import('node:path'), os = await import('node:os'), { createServer } = await import('node:http'), { createHash } = await import('node:crypto');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'p6-site-')); fs.cpSync('dist', dir, { recursive: true });
+    const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.webp': 'image/webp', '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream', '.txt': 'text/plain' };
+    const site = { fail: new Set(), hits: [] };
+    const srv = createServer((q, r) => {
+      const u = decodeURIComponent(new URL(q.url, 'http://x').pathname).slice(1) || 'index.html', f = path.join(dir, u); site.hits.push(u);
+      if (site.fail.has(u) || !f.startsWith(dir) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); r.end(); return; }
+      r.writeHead(200, { 'content-type': TYPES[path.extname(f)] ?? 'application/octet-stream', 'cache-control': 'no-cache' }); fs.createReadStream(f).pipe(r);
+    });
+    await new Promise((res) => srv.listen(4181, res)); const SITE = 'http://localhost:4181/';
+    /** publishes a changed file the way a deployment would: new bytes, and a sw.js whose file list (and so version) matches */
+    const deploy = (u, change) => {
+      const f = path.join(dir, u); fs.writeFileSync(f, change(fs.readFileSync(f, 'utf8')));
+      const swf = path.join(dir, 'sw.js'), s = fs.readFileSync(swf, 'utf8'), m = JSON.parse(s.match(/const __OFFLINE__=(\{.*?\});\n/)[1]), old = m.v, buf = fs.readFileSync(f);
+      const e = [...m.core, ...m.pack].find((x) => x.u === u); e.b = buf.length; e.h = createHash('sha256').update(buf).digest('hex').slice(0, 16);
+      m.v = createHash('sha256').update([...m.core, ...m.pack].map((x) => `${x.u}:${x.h}`).join('\n')).digest('hex').slice(0, 12);
+      fs.writeFileSync(swf, s.replace(/const __OFFLINE__=\{.*?\};\n/, `const __OFFLINE__=${JSON.stringify(m)};\n`).replace(`version ${old}`, `version ${m.v}`)); return m.v;
+    };
+    const st = (p) => p.evaluate(() => new Promise((res) => { const c = navigator.serviceWorker.controller; if (!c) { res(null); return; } const ch = new MessageChannel(); ch.port1.onmessage = (e) => res(e.data); c.postMessage({ t: 'status' }, [ch.port2]); }));
+    const ctx = await (await browser('gpu')).newContext({ viewport: { width: 1280, height: 720 } }), p = await ctx.newPage(); p.errs = [];
+    p.on('console', (m) => m.type() === 'error' && p.errs.push(m.text().slice(0, 300))); p.on('pageerror', (e) => p.errs.push(e.message));
+    try {
+      await p.goto(SITE + '?test=1&sw=1'); await p.waitForFunction(() => window.__sim, null, { timeout: 120000 });
+      await p.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 30000 }).catch(() => 0);
+      ok('a service worker controls the page after the first visit', await p.evaluate(() => !!navigator.serviceWorker.controller));
+      const man = await p.evaluate(async () => { const l = document.querySelector('link[rel=manifest]'); const m = await (await fetch(l.href)).json(); const icons = await Promise.all(m.icons.map((i) => new Promise((res) => { const im = new Image(); im.onload = () => res(`${im.naturalWidth}x${im.naturalHeight}` === i.sizes); im.onerror = () => res(false); im.src = new URL(i.src, l.href).href; }))); return { name: m.name, display: m.display, start: m.start_url, icons, maskable: m.icons.some((i) => i.purpose === 'maskable') }; });
+      ok('the manifest says it is unofficial and installs standalone', /unofficial/i.test(man.name) && man.display === 'standalone' && man.start === './', JSON.stringify(man));
+      ok('every manifest icon loads at its stated size, with a maskable one', man.icons.length === 3 && man.icons.every(Boolean) && man.maskable);
+      const s0 = await st(p);
+      ok('the core is saved automatically and the 3D download is not', s0 && s0.core.have === s0.core.files && s0.core.bytes < 700000 && s0.pack.have === 0 && s0.pack.bytes > 10e6, JSON.stringify(s0 && { core: s0.core, pack: s0.pack }));
+      await p.click('#m-set'); await p.waitForFunction(() => /not downloaded/.test(document.querySelector('#offline .off-state').textContent));
+      const mb = (s0.pack.bytes / 1e6).toFixed(1);
+      ok('Settings shows the 3D download with its size', (await p.textContent('#offline .off-get')) === `Download 3D map (${mb} MB)` && (await p.isVisible('#offline .off-get')), await p.textContent('#offline .off-state'));
+      await p.keyboard.press('Escape');
+      // local data that must survive everything below
+      await p.evaluate(() => { localStorage.setItem('deanza.schedule.v1', JSON.stringify([{ id: 'k', course: 'PHYS 4B', room: 'S35', days: [1, 3], start: '17:30', end: '18:45' }])); localStorage.setItem('deanza.saved.v1', JSON.stringify(['library'])); });
+      // offline without the 3D download: the flat map, search and Find My Class
+      await ctx.setOffline(true); await p.reload(); await p.waitForFunction(() => window.__flat, null, { timeout: 30000 }).catch(() => 0);
+      ok('offline without the 3D download, the page starts on the flat map', await p.evaluate(() => !!window.__flat && document.body.dataset.mode === 'flat'));
+      ok('it says why, and that search and Find My Class work offline', /offline and the 3D map is not saved/.test(await p.textContent('#hint')));
+      await p.screenshot({ path: `${OUT}/offline-flat.png` }); ok('the offline indicator is shown', await p.isVisible('#netstate') && /Offline/.test(await p.textContent('#netstate')));
+      await p.fill('#q', 'library'); await p.waitForTimeout(300); ok('search works offline', (await p.$$('#results li')).length > 0);
+      await p.keyboard.press('Escape'); await p.click('#classbtn'); await p.waitForSelector('#classes:not([hidden])', { timeout: 10000 }).catch(() => 0);
+      ok('Find My Class opens offline on the flat map with the saved class', await p.isVisible('#classes') && /PHYS 4B/.test(await p.textContent('#classes')));
+      ok('the flat map Find My Class has no Walk button', !(await p.$('#classes button:has-text("Walk there")')));
+      await p.keyboard.press('Escape');
+      await ctx.setOffline(false); await p.waitForTimeout(300); ok('the indicator goes away when the connection is back', !(await p.isVisible('#netstate')));
+      // the optional download
+      await p.goto(SITE + '?test=1&sw=1'); await p.waitForFunction(() => window.__sim, null, { timeout: 120000 }); await p.click('#m-set'); await p.click('#offline .off-get');
+      await p.waitForFunction(() => /Downloading the 3D map: .* of /.test(document.querySelector('#offline .off-state').textContent), null, { timeout: 30000 }).then(() => ok('the download shows its progress', true), () => ok('the download shows its progress', false));
+      await p.waitForFunction(() => /3D map: downloaded/.test(document.querySelector('#offline .off-state').textContent), null, { timeout: 180000 }).catch(() => 0);
+      const s1 = await st(p); ok('the 3D download completes', s1.pack.have === s1.pack.files && s1.pack.got === s1.pack.bytes, JSON.stringify(s1.pack));
+      ok('after the download, Settings offers to remove it', await p.isVisible('#offline .off-del') && !(await p.isVisible('#offline .off-get')));
+      await p.keyboard.press('Escape');
+      await ctx.setOffline(true); site.hits = []; p.errs = []; await p.reload(); await p.waitForFunction(() => window.__sim, null, { timeout: 120000 }).catch(() => 0); await p.waitForTimeout(3000);
+      ok('with the download, the 3D map starts offline', await p.evaluate(() => !!window.__sim && !window.__flat && !document.querySelector('#retry:not([hidden])')));
+      /* the browser's own update check for sw.js is not covered by Playwright's offline emulation; a device that is really offline cannot make it */ const reached = site.hits.filter((u) => u !== 'sw.js'); ok('nothing the page asked for reached the network while offline', reached.length === 0, reached.slice(0, 5).join(' '));
+      ok('no errors starting offline', !p.errs.length, p.errs.join(' | '));
+      await ctx.setOffline(false);
+      await p.click('#m-set'); await p.click('#offline .off-del'); await p.waitForFunction(() => /not downloaded/.test(document.querySelector('#offline .off-state').textContent), null, { timeout: 15000 }).catch(() => 0);
+      const s2 = await st(p), kept = await p.evaluate(() => [localStorage.getItem('deanza.schedule.v1'), localStorage.getItem('deanza.saved.v1')]);
+      ok('removing the 3D download empties it and keeps the core', s2.pack.have === 0 && s2.core.have === s2.core.files);
+      ok('removing it keeps the schedule and saved places', /PHYS 4B/.test(kept[0]) && kept[1] === '["library"]', JSON.stringify(kept));
+      await p.keyboard.press('Escape');
+      // a new deployment reaches a returning visitor
+      const v2 = deploy('index.html', (h) => h.replace('</head>', '<meta name="x-deploy" content="2">\n</head>'));
+      await p.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r.update()));
+      await p.waitForSelector('#update:not([hidden])', { timeout: 30000 }).catch(() => 0);
+      await p.screenshot({ path: `${OUT}/offline-update.png` }); ok('a new deployment shows the update notice', await p.isVisible('#update') && /new version/.test(await p.textContent('#update')));
+      ok('until then the page keeps its own version', !(await p.$('meta[name=x-deploy]')));
+      await Promise.all([p.waitForEvent('load', { timeout: 30000 }).catch(() => 0), p.click('#update button')]); await p.waitForFunction(() => window.__sim, null, { timeout: 120000 }).catch(() => 0);
+      const s3 = await st(p), keys = await p.evaluate(() => caches.keys());
+      ok('Reload switches to the new version', !!(await p.$('meta[name=x-deploy]')) && s3?.v === v2, `${s3?.v} vs ${v2}`);
+      ok('the old version’s caches are deleted after the switch', keys.length && keys.every((k) => k.startsWith(`deanza-map-${v2}-`)), keys.join(' '));
+      ok('offline: no errors', !p.errs.length, p.errs.join(' | '));
+    } finally { await ctx.close(); srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  },
   /** .ics import (preview, duplicates, conflicts, skipped events, cancel, add) and export, all in the browser; JSON still loads */
   async calendar() {
     const ICS = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//test//EN',

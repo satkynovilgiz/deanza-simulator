@@ -7,6 +7,8 @@
 <meta name="description" content="An interactive 3D map of De Anza College in Cupertino. Search buildings, see routes and walk the campus. Independent student project.">
 <title>De Anza Simulator</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 30V15a12 12 0 0 1 24 0v15h-6V16a6 6 0 0 0-12 0v14z' fill='%23a34a32'/></svg>">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/src/ui/style.css">
 </head>
 <body>
@@ -83,6 +85,7 @@
     <label class="check"><input type="checkbox" name="treeMotion"> Trees move in the wind</label>
     <button type="button" id="p-photo">Photography mode (H)</button>
   </form>
+  <section id="offline" aria-labelledby="off-h"><h3 id="off-h">Offline use</h3><p class="off-state" aria-live="polite">Checking…</p><progress hidden></progress><div class="row"><button type="button" class="off-get" hidden>Download 3D map</button><button type="button" class="off-del" hidden>Remove 3D download</button></div><p class="note">Your classes, saved places and settings stay in this browser either way; removing the 3D download does not touch them.</p></section>
   <details><summary>Controls</summary><p><strong>Map:</strong> drag to move · wheel or pinch to zoom · right-drag, Shift-drag or two fingers to rotate and tilt · arrows or WASD move · Q and E rotate · + and − zoom · / search · N north · M walk.</p><p><strong>Walking:</strong> WASD or arrows move · Shift run · Space jump · B bike · E interact · G wave · V first/third person · M back to the map · R restore position · Esc settings · Mouse wheel zoom. Cycling here is a game mechanic, not guidance about where bikes are allowed on campus.</p></details>
 </dialog>
 

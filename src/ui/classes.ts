@@ -11,7 +11,7 @@ export interface ClassHost {
   /** shows a place on the map (selects it and frames it) */ show(p: Place): void;
   /** draws a walking route between two places; metres, or a reason there is none */ route(a: Place, b: Place): number | string;
   /** a route length without drawing it */ measure(a: Place, b: Place): number | null;
-  /** enters walking mode at a place */ walk(p: Place): void;
+  /** enters walking mode at a place; absent on the 2D map, which has no walking */ walk?: (p: Place) => void;
   /** the panel opened or closed */ toggled(open: boolean): void;
 }
 const el = <K extends keyof HTMLElementTagNameMap>(t: K, cls = '', text = '') => { const e = document.createElement(t); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -124,7 +124,7 @@ export class ClassesPanel {
     const term = termText(e); if (term) row.append(el('p', 'term', `Term: ${term}`));
     const note = el('p', 'fine', loc.message); row.append(note); if (e.notes) row.append(el('p', 'notes', e.notes));
     const acts = el('div', 'acts');
-    if (loc.place) { const s = btn('Show', '', `Show ${e.course} on the map`); s.onclick = () => this.host.show(loc.place!); const wk = btn('Walk there', '', `Preview ${e.course} on foot`); wk.onclick = () => { this.toggle(false); this.host.walk(loc.place!); }; acts.append(s, wk); }
+    if (loc.place) { const s = btn('Show', '', `Show ${e.course} on the map`); s.onclick = () => this.host.show(loc.place!); acts.append(s); const walk = this.host.walk; if (walk) { const wk = btn('Walk there', '', `Preview ${e.course} on foot`); wk.onclick = () => { this.toggle(false); walk(loc.place!); }; acts.append(wk); } }
     const ed = btn('Edit', '', `Edit ${e.course}`); ed.onclick = () => { this.editing = e; this.render(); };
     const del = btn('Delete', 'quiet', `Delete ${e.course}`); del.onclick = () => { if (del.dataset.sure) { this.sched.remove(e.id); this.render(); this.say(`${e.course} deleted.`); } else { del.dataset.sure = '1'; del.textContent = 'Confirm delete'; del.setAttribute('aria-label', `Confirm delete ${e.course}`); } };
     acts.append(ed, del); row.append(acts); return row;
