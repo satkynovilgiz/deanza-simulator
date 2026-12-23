@@ -19,6 +19,28 @@ const hit = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(s
   return t === e || e.contains(t) ? 'ok' : `blocked by ${t?.id || t?.className || t?.tagName}`; }, sel);
 const overflow = (p) => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth);
 const sections = {
+  /** classroom search spellings, confidence tags, turn-by-turn steps, arrival line and automatic re-routing */
+  async classroom() {
+    const p = await open('?test=1'), first = async (q) => { await p.fill('#q', ''); await p.fill('#q', q); await p.waitForTimeout(250); return p.evaluate(() => { const b = document.querySelector('#results li button'); return b ? { name: b.querySelector('.t').firstChild.textContent.trim(), tag: b.querySelector('.tag')?.textContent ?? '', note: b.querySelector('small').textContent } : null; }); };
+    for (const q of ['S35', 'S-35', 'Room S35', 'PHYS S35']) { const r = await first(q); ok(`"${q}" offers building S3 as a probable building, not a room`, r?.name === 'S3' && r.tag === 'Probable building' && /not verified/.test(r.note), JSON.stringify(r)); }
+    let r = await first('Building S3'); ok('"Building S3" is the building itself, with no tag', r?.name === 'S3' && !r.tag, JSON.stringify(r));
+    r = await first('Z12'); ok('an unknown code offers nothing', r === null);
+    await p.fill('#q', 'Room S35'); await p.waitForTimeout(250); await p.press('#q', 'ArrowDown'); await p.press('#q', 'Enter'); await p.waitForSelector('#place:not([hidden])');
+    ok('the card keeps the uncertainty note', /not verified/.test(await p.textContent('#place .note')));
+    await p.click('#place .acts .primary'); await p.waitForSelector('#place details.steps');
+    const steps = await p.evaluate(() => [...document.querySelectorAll('#place details.steps li')].map((l) => l.textContent));
+    ok('directions list turn-by-turn steps', steps.length >= 2 && /^Head (north|south|east|west)/.test(steps[0]), steps.join(' / '));
+    ok('the last step says the entrance is not documented', (steps.at(-1) ?? '').endsWith('The entrance is not documented'), steps.at(-1));
+    await p.fill('#q', 'library'); await p.press('#q', 'Enter'); await p.waitForSelector('#place:not([hidden])'); await p.click('#place .acts .primary'); await p.waitForSelector('#place details.steps');
+    ok('a documented entrance is named in the last step', (await p.evaluate(() => [...document.querySelectorAll('#place details.steps li')].at(-1).textContent)).startsWith('Arrive at Library: '));
+    await p.click('#startroute'); await p.waitForFunction(() => __sim.mode === 'play', null, { timeout: 30000 }); await p.waitForTimeout(500);
+    const before = await p.evaluate(() => document.querySelector('#gdist').textContent);
+    // step well off the route: after a moment the route is rebuilt from here, and the student is told
+    const moved = await p.evaluate(() => { const q = __sim.player.pos; for (const [dx, dz] of [[30, 0], [-30, 0], [0, 30], [0, -30], [22, 22], [-22, -22]]) if (__sim.player.place(q.x + dx, q.z + dz, 0)) return true; return false; });
+    await p.waitForTimeout(2600); const after = await p.evaluate(() => ({ hint: document.querySelector('#hint').textContent, on: document.querySelector('#hint').classList.contains('on'), dist: document.querySelector('#gdist').textContent, guide: !document.querySelector('#guide').hidden }));
+    ok('leaving the route rebuilds it from where you are and says so', moved && after.guide && /Off the route|No connected path/.test(after.hint), JSON.stringify({ moved, before, ...after }));
+    ok('classroom: no errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
+  },
   /** map labels and the building card: no overlaps, nothing under the card, steady while rotating, details folded */
   async labels() {
     const p = await open('?test=1'), boxes = () => p.evaluate(() => [...document.querySelectorAll('.lb.on')].map((e) => { const r = e.getBoundingClientRect(); return { t: e.textContent, l: r.left, r: r.right, t0: r.top, b: r.bottom, sel: e.classList.contains('sel') }; }));

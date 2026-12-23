@@ -27,6 +27,20 @@ export interface Located { place: Place | null; confidence: Confidence; how: 're
 
 const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+/** What a student typed, read as a building, a room, or plain text. Accepts the ways a room is commonly written: S35, S-35, S 35,
+ *  "Room S35", "Rm. S35", a course subject in front ("PHYS S35"), and "Building S3" / "Bldg S3" for a building. */
+export interface ParsedQuery { kind: 'room' | 'building' | 'text'; code: string; subject?: string; said?: 'room' | 'building' }
+export function parseQuery(q: string, isBuilding: (code: string) => boolean = () => false): ParsedQuery {
+  let t = q.toUpperCase().replace(/[\u2010-\u2015]/g, '-').replace(/\s+/g, ' ').trim(), said: ParsedQuery['said'], subject: string | undefined;
+  const word = /^(?:CLASS\s*ROOM|ROOM|RM\.?)\s*#?\s*/.exec(t), bw = /^(?:BUILDING|BLDG\.?)\s*/.exec(t);
+  if (word && /\d/.test(t.slice(word[0].length))) { said = 'room'; t = t.slice(word[0].length); } else if (bw && t.length > bw[0].length) { said = 'building'; t = t.slice(bw[0].length); }
+  // a course subject before a room code: PHYS S35, MATH ATC 120. Kept only when the first word is not itself a building code (L, PE, ATC...)
+  const sub = /^([A-Z]{2,5}) ([A-Z]{1,4}[ -]?\d{1,3}[A-Z]?)$/.exec(t); if (!said && sub && !isBuilding(norm(sub[1]))) { subject = sub[1]; t = sub[2]; said = 'room'; }
+  const code = norm(t), looks = /^[A-Z]{1,4}\d{0,2}[A-Z]?\d{1,3}[A-Z]?$/.test(code) && /\d/.test(code);
+  if (said === 'building') return { kind: 'building', code, said };
+  return { kind: looks || said === 'room' ? 'room' : 'text', code: looks || said ? code : q.trim(), subject, said };
+}
+
 /**
  * Reads the building from a room code. Pattern used: a building code ending in a digit is followed by a one-digit room number
  * (S35 → S3, room 5; L74 → L7, room 4); a letters-only code is followed by two or three digits (ATC120 → ATC). This is the pattern of the
@@ -45,7 +59,7 @@ export function buildingFromCode(nav: Navigator, code: string): { place: Place; 
 
 /** where to send a student for `code`, optionally in a building they chose */
 export function locate(nav: Navigator, code: string, chosen?: Place | null, rooms: RoomRecord[] = ROOMS): Located {
-  const k = norm(code), rec = rooms.find((r) => norm(r.room) === k);
+  const k = parseQuery(code, (c) => nav.places.some((p) => p.keys.includes(c.toLowerCase()))).code.toUpperCase().replace(/[^A-Z0-9]/g, ''), rec = rooms.find((r) => norm(r.room) === k);
   if (rec) { const place = nav.places.find((p) => p.id === rec.building) ?? null; if (place) return { place, confidence: 'room', how: 'record', record: rec, message: `Room ${k} ${rec.confidence === 'verified' ? 'is placed from' : 'is reported by'} ${rec.source} (checked ${rec.checked}).` }; }
   const guess = k ? buildingFromCode(nav, k) : null;
   if (chosen) {

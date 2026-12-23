@@ -94,6 +94,7 @@ async function boot() {
   const models = new LandmarkModels(scene, m.buildings, bmesh, bmats, BASE, () => { dirty = true; wake(0.2); });
 
   // ---- state
+  let rerouted = -1e9; // last automatic re-route, in seconds of `time`
   let mode: Mode = 'map', trans = 0, transT = 1, first = false, route: Route | null = null, dest: Place | null = null, off = 0, time = 0, hintT = 0, noSteps = false, gesture = 0, uiT = 0, dirty = true, awake = 1, hover: string | null = null, matches = new Set<string>(), routeW = 1.5, redrawQ = false, revealT = 0;
   const pos = new THREE.Vector3(), head = new THREE.Vector3(), wake = (s = 0.5) => { awake = Math.max(awake, s); };
   /** one more frame for a change that does not move the camera (highlight, hover, labels): drawn at the current resolution, so an idle map does not reallocate its canvas twice */
@@ -166,7 +167,7 @@ async function boot() {
     // the phone sheet settled: if it now covers the selected building, bring the building back into the open part of the map
     sheet: (_px, st) => { const b = ui?.selected?.b; if (mode === 'map' && b && st !== 'full' && !tour.on && !onScreen(b)) frameSelection(true); }, walk: (p) => walk(p), from: 'your walking position',
     directions: (p, ns) => {
-      const e = go(p, ns); if (e) return e; const x = route!; frameBox(x.pts, 190, 1.9, 0.7); return { metres: x.length, steps: x.steps, stepFreeKnown: x.stepFreeKnown };
+      const e = go(p, ns); if (e) return e; const x = route!; frameBox(x.pts, 190, 1.9, 0.7); return { metres: x.length, steps: x.steps, stepFreeKnown: x.stepFreeKnown, pts: x.pts };
     },
   });
 
@@ -367,7 +368,7 @@ async function boot() {
     T1.set(FOUNTAIN.e - cam.position.x, 0, -FOUNTAIN.n - cam.position.z).normalize(); T2.setFromMatrixColumn(cam.matrixWorld, 0); snd.update(dt, mode === 'play' ? Math.hypot(pos.x - FOUNTAIN.e, pos.z + FOUNTAIN.n) : 999, bk, T1.dot(T2));
     if ((ambT -= dt) <= 0) { ambT = 0.5; roadD = mode === 'play' ? roadDist(pos.x, -pos.z) : 999; } snd.ambient(dt, roadD, mode === 'play' && !sky.dark && S.weather !== 'rain' && S.weather !== 'fog'); if (!onMap && hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on');
     uiT += dt; if (uiT > 0.15 && mode === 'play') { uiT = 0; const inside = nav.buildingAt(pos.x, -pos.z); let near = inside; if (!near) { let bd = 14; for (const x of named) { if (x.style === 'canopy') continue; for (const o of x.outline) { const d = Math.hypot(o[0] - pos.x, o[1] + pos.z); if (d < bd) { bd = d; near = x; } } } } const quad = Math.abs(pos.x - 7) < 18 && Math.abs(pos.z + 5) < 15; $('#where').textContent = quad ? 'Main Quad' : near ? near.name.replace(/^Building /, '') : ''; if (S.minimap) mini.drawMini(); dev.text(r, cam, pos, player.heading, forest.nearCount, near ? `${near.id} ${near.name}` : 'none');
-      if (route && dest) { const g = progress(route, [pos.x, -pos.z]); $('#gturn').textContent = g.turn; $('#gdist').textContent = `${Math.round(g.remaining)} m`; const e = pin.position; if (Math.hypot(e.x - pos.x, e.z - pos.z) < 3.2) { hint(nav.verified(dest) ? `You have arrived at the ${dest.name}.` : `You have reached the mapped path nearest ${dest.name}.`, 5); clear(); } else if (g.off > 7) { off += 0.15; if (off > 1) { off = 0; const x = go(dest, noSteps); if (x) hint(x); } } else { off = 0; mini.route = { ...route, pts: g.rest }; drawRoute(g.rest); } } }
+      if (route && dest) { const g = progress(route, [pos.x, -pos.z]); $('#gturn').textContent = g.turn === 'Continue to the marker' ? (nav.verified(dest) ? `${dest.sub} ahead` : 'Entrance not documented: head for the marker') : g.turn; $('#gdist').textContent = `${Math.round(g.remaining)} m`; const e = pin.position; if (Math.hypot(e.x - pos.x, e.z - pos.z) < 3.2) { hint(nav.verified(dest) ? `You have arrived at the ${dest.name}.` : `You have reached the mapped path nearest ${dest.name}.`, 5); clear(); } else if (g.off > 7) { off += 0.15; /* this block runs every 0.15 s */ if (off > 1.2 && time - rerouted > 4) { off = 0; rerouted = time; const x = go(dest, noSteps); hint(x ?? 'Off the route. New route from here.', 3); } } else { off = 0; mini.route = { ...route, pts: g.rest }; drawRoute(g.rest); } } }
     else if (mode === 'map') dev.text(r, cam, pos, player.heading, forest.nearCount, hover ?? 'none');
   };
   // static scenery: work out each local matrix once instead of on every frame (measured: about 0.9 ms of CPU per frame for 1,100 objects).
