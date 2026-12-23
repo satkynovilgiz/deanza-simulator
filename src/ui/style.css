@@ -193,3 +193,8 @@ button.save[aria-pressed=true] { background: var(--note-2); border-color: var(--
 dialog { max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 /* desktop and tablet: an open card or result list ends above the Find My Class and tour buttons instead of running under them */
 @media (min-width: 721px) and (min-height: 501px) { body:is(.placed, .listing)[data-mode=map] #find { max-height: calc(100dvh - var(--top) - 150px); } }
+/* building card: entrance line, and the technical details folded away */
+#place .entry { display: flex; gap: var(--sp-2); align-items: flex-start; margin: var(--sp-3) 0 0; font-size: var(--fs-m); } #place .entry svg { flex: none; width: 18px; height: 18px; margin-top: 1px; } #place .entry.ok svg { color: var(--ok); } #place .entry.unknown { color: var(--note-ink); }
+#place details.meta { margin-top: var(--sp-3); border-top: 1px solid var(--line); } #place details.meta summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: var(--fs-m); font-weight: 600; color: var(--mut); list-style: none; } #place details.meta summary::-webkit-details-marker { display: none; }
+#place details.meta summary::after { content: ''; width: 7px; height: 7px; margin-left: auto; margin-right: 4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform var(--dur) var(--ease); } #place details.meta[open] summary::after { transform: rotate(-135deg); }
+#place details.meta dl { margin-top: 0; } #place a { color: var(--blue); }

@@ -19,6 +19,26 @@ const hit = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(s
   return t === e || e.contains(t) ? 'ok' : `blocked by ${t?.id || t?.className || t?.tagName}`; }, sel);
 const overflow = (p) => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth);
 const sections = {
+  /** map labels and the building card: no overlaps, nothing under the card, steady while rotating, details folded */
+  async labels() {
+    const p = await open('?test=1'), boxes = () => p.evaluate(() => [...document.querySelectorAll('.lb.on')].map((e) => { const r = e.getBoundingClientRect(); return { t: e.textContent, l: r.left, r: r.right, t0: r.top, b: r.bottom, sel: e.classList.contains('sel') }; }));
+    const overlaps = (B) => { let n = 0; for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) { const a = B[i], b = B[j]; if (a.l < b.r - 1 && a.r > b.l + 1 && a.t0 < b.b - 1 && a.b > b.t0 + 1) n++; } return n; };
+    const still = () => p.waitForFunction(() => __sim.idle && !__sim.orbit.flying, null, { timeout: 30000 }).then(() => p.waitForTimeout(300)); await still();
+    let B = await boxes(); ok('overview shows labels without overlaps', B.length >= 5 && overlaps(B) === 0, `${B.length} labels`);
+    await p.fill('#q', 'library'); await p.press('#q', 'Enter'); await p.waitForSelector('#place:not([hidden])'); await still();
+    B = await boxes(); const card = await p.evaluate(() => document.querySelector('#place').getBoundingClientRect().right);
+    ok('the selected building keeps its label', B.some((b) => b.sel && /Library/.test(b.t)));
+    ok('no other label sits under the open card', B.filter((b) => !b.sel).every((b) => b.l >= card), `${B.filter((b) => !b.sel && b.l < card).map((b) => b.t).join(', ')}`);
+    ok('labels still do not overlap with a place open', overlaps(B) === 0);
+    // turn the camera in small steps and count labels that appear or disappear between steps
+    let flips = 0, prev = new Set(B.map((b) => b.t));
+    for (let i = 0; i < 12; i++) { await p.evaluate(() => __sim.orbit.rotateBy(0.035, 0)); await p.waitForTimeout(120); const now = new Set((await boxes()).map((b) => b.t)); for (const t of now) if (!prev.has(t)) flips++; for (const t of prev) if (!now.has(t)) flips++; prev = now; }
+    ok('labels stay steady while rotating 24 degrees', flips <= 8, `${flips} changes over 12 steps`);
+    ok('student information comes before map data', await p.evaluate(() => { const e = document.querySelector('#place .entry'), d = document.querySelector('#place details.meta'); return !!e && !!d && !d.open && (e.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING) > 0 && /Entrance/.test(e.textContent); }));
+    await p.click('#place details.meta summary'); ok('map data opens and shows the lidar height', await p.evaluate(() => document.querySelector('#place details.meta').open && /measured by lidar/.test(document.querySelector('#place details.meta').innerText)));
+    ok('the official link opens in a new tab', await p.evaluate(() => { const a = document.querySelector('#place details.meta a'); return a && a.href.startsWith('https://www.deanza.edu/') && a.target === '_blank' && a.rel.includes('noopener'); }));
+    ok('labels: no errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
+  },
   /** design system: theme switch and persistence, no overlap of the card with the Find My Class button, SVG close buttons */
   async design() {
     const p = await open('?test=1');
@@ -119,7 +139,8 @@ const sections = {
     // short phone opens at the title and actions; tiny landscape gets a side panel
     const q = await open('?test=1', { viewport: { width: 375, height: 667 }, ...PHONE }); await rest(q); await sel(q, 'forum'); a = await st(q); v = await seen(q);
     ok('375×667: opens collapsed with the building in view', a.s === 'peek' && v.clear, JSON.stringify({ a, v })); await q.screenshot({ path: `${OUT}/sheet-375x667.png` });
-    await q.setViewportSize({ width: 320, height: 568 }); await sel(q, 'library'); await q.locator('#place .sheet-handle').tap(); await q.waitForTimeout(300); await q.locator('#place .sheet-handle').tap(); await q.waitForTimeout(400);
+    await q.setViewportSize({ width: 320, height: 568 }); await sel(q, 'library'); await q.locator('#place .sheet-handle').tap(); await q.waitForTimeout(300); await q.locator('#place .sheet-handle').tap(); await q.waitForTimeout(400); // the card folds its map data away; open it so the expanded sheet has more than a screen of content to scroll
+    await q.evaluate(() => { document.querySelector('#place details.meta').open = true; }); await q.waitForTimeout(200);
     const cq = await q.context().newCDPSession(q), TQ = (type, pts) => cq.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) }), can = await q.evaluate(() => { const c = document.querySelector('#place'); return c.scrollHeight - c.clientHeight; });
     await TQ('touchStart', [[160, 500]]); for (let i = 1; i <= 8; i++) { await TQ('touchMove', [[160, 500 - i * 30]]); await q.waitForTimeout(16); } await TQ('touchEnd', []); await q.waitForTimeout(400);
     ok('320×568: the expanded sheet scrolls with a finger and stays expanded', can > 0 && (await q.evaluate(() => document.querySelector('#place').scrollTop)) > 20 && (await st(q)).s === 'full', `overflow ${can}px`); await q.context().close();

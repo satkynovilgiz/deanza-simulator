@@ -86,9 +86,14 @@ export class Explorer {
       if (typeof r === 'string') out.append(el('p', '', r)); else { out.append(el('strong', '', `${Math.max(1, Math.round(r.metres / 84))} min walk · ${Math.round(r.metres)} m`)); out.append(el('p', '', this.nav.verified(p) ? `From ${this.host.from} to a documented entrance.` : `From ${this.host.from} to the nearest mapped path. The entrance is not verified.`)); if (r.steps) out.append(el('p', '', 'This route uses mapped steps.')); }
       out.append(label, el('p', 'fine', 'Step-free access is not verified.')); if (this.host.walk) { const s = el('button', 'primary', 'Start walking'); s.type = 'button'; s.id = 'startroute'; s.onclick = () => this.host.walk!(null); out.append(s); }
     }; dir.onclick = route; c.append(acts, out);
+    // what a student needs comes first: how to get in, and what is inside. Measurements and modelling notes are in "Map data".
+    const doc = this.nav.verified(p), entry = el('p', `entry ${doc ? 'ok' : 'unknown'}`); entry.append(icon('info'), el('span', '', doc ? 'Entrance documented. Directions end there.' : 'Entrance not documented. Directions end at the nearest mapped path.')); c.append(entry);
     if (f.services.length) { const ul = el('ul', 'svc'); f.services.forEach((s) => ul.append(el('li', '', s))); c.append(el('h3', '', 'On the college map'), ul); }
-    const dl = el('dl'), row = (a: string, v: string) => { dl.append(el('dt', '', a), el('dd', '', v)); }; row('Height', f.heightMeasured ? `${f.heightM.toFixed(1)} m, measured by lidar in 2020` : `About ${f.heightM.toFixed(0)} m, estimated`); row('Footprint', `${Math.round(f.areaM2 / 10) * 10} m²`); row('Entrance', this.nav.verified(p) ? 'Documented; directions end there' : 'Not documented; directions end at the nearest mapped path'); row('Exterior', f.exterior); c.append(dl);
-    c.append(el('p', 'fine', `${f.services.length ? `Services: ${SOURCE}. ` : ''}Hours and room locations are not included.`)); c.scrollTop = 0;
+    c.append(el('p', 'fine', 'Hours and room locations are not included.'));
+    const more = el('details', 'meta'), sum = el('summary', '', 'Map data and sources'), dl = el('dl'), row = (a: string, v: string) => { dl.append(el('dt', '', a), el('dd', '', v)); };
+    row('Height', f.heightMeasured ? `${f.heightM.toFixed(1)} m, measured by lidar in 2020` : `About ${f.heightM.toFixed(0)} m, estimated`); row('Footprint', `${Math.round(f.areaM2 / 10) * 10} m²`); row('Exterior', f.exterior); if (b.ref) row('Map code', b.ref);
+    const src = el('p', 'fine', f.services.length ? `Services: ${SOURCE}. ` : ''), link = el('a', '', 'College maps and tours'); link.href = 'https://www.deanza.edu/maps-and-tours/'; link.target = '_blank'; link.rel = 'noopener'; src.append(link);
+    more.append(sum, dl, src); c.append(more); c.scrollTop = 0;
     // short phones open at the title and actions, so most of the map stays visible
     this.sheet.attach(innerHeight < 700 ? 'peek' : 'half');
   }

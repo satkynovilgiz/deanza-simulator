@@ -13,7 +13,7 @@ Baseline at 479c349: typecheck, lint and build clean; 103 unit tests in 13 files
 | 3 | Mobile and tablet | Completed | Bottom sheets (peek/half/full) for the place card and Find My Class, side panel on short landscape, 44 px targets, keyboard-aware results; tilt, double-tap, pinch hand-off, walking pinch. Emulated devices only |
 | 4 | Architectural landmarks | Completed | Kit parts and `npm run models:check` validator (f73e2ae); Campus Center GLB from the 2018 photo (dc3242b); photographs needed for the other five listed in docs/landmarks/phase6-landmarks.md |
 | 5 | Environmental realism | Completed | Slab variation, bed-edge soil, close-up grass, tree and shrub contact shade (b595b80); divided roads paired, conflicting markings removed, illustrative crosswalks, parking card states no live data. Known intermittent: walk.mjs bicycle check stalls about 1 run in 3 |
-| 6 | Map design system | Not started | |
+| 6 | Map design system | Completed | Design tokens, light/dark/automatic theme with AA contrast tests, SVG close icons (1ca9bfa); label priority (selection, destination, matches, landmarks, academic, services), on-screen hysteresis, labels kept clear of the card and controls, card with entrance first and "Map data and sources" folded. Known intermittent: phase6 GPU leak check growth limit (+12 once, +3 and +1 on reruns) |
 | 7 | Classroom navigation | Not started | |
 | 8 | Find My Class and calendar | Not started | |
 | 9 | Offline and PWA | Not started | |

@@ -15,7 +15,7 @@ export const contrast = (fg: string, bg: string) => { const b = over(bg, '#fffff
 const PAIRS: [string, string, number][] = [
   ['ink', 'surface', 4.5], ['ink', 'card', 4.5], ['mut', 'surface', 4.5], ['mut', 'surface-2', 4.5], ['ink', 'hover', 4.5], ['ink', 'selected', 4.5],
   ['on-strong', 'strong', 4.5], ['on-fill', 'acc', 4.5], ['on-fill', 'acc-d', 4.5], ['note-ink', 'note', 4.5], ['note-ink', 'note-2', 4.5], ['ink', 'note', 4.5],
-  ['danger', 'danger-bg', 4.5], ['danger', 'surface', 4.5], ['ok', 'ok-bg', 4.5], ['focus', 'surface', 3], ['line-strong', 'surface', 3],
+  ['danger', 'danger-bg', 4.5], ['danger', 'surface', 4.5], ['ok', 'ok-bg', 4.5], ['blue', 'surface', 4.5], ['note-ink', 'surface', 4.5], ['focus', 'surface', 3], ['line-strong', 'surface', 3],
 ];
 describe('design tokens', () => {
   for (const [name, t] of [['light', light], ['dark', dark]] as const) {

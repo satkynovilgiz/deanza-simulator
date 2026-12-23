@@ -130,6 +130,8 @@ async function boot() {
     onTap: (x, y) => { const id = under3d(x, y); ui.choose(placeOf(id), '', false); if (id) frameSelection(false); wake(); }, onHover: (x, y) => setHover(under3d(x, y)),
     onDouble: (x, y) => { const id = under3d(x, y); if (!id || id.startsWith('area/') || !byId.has(id)) return false; ui.choose(placeOf(id), '', false); frameSelection(true); wake(); return true; },
   }, { ...OVERVIEW, dist: 2100, tilt: 0.62 });
+  // the zoom / compass column on the right: labels under it are skipped. Measured once per window size, since it only moves then.
+  let ctlKey = '', ctlRect: { l: number; t: number; r: number; b: number } | null = null; const ctlBox = () => { const k = `${innerWidth}x${innerHeight}`; if (k !== ctlKey) { ctlKey = k; const r = $('#controls').getBoundingClientRect(); ctlRect = r.width ? { l: r.left - 4, t: r.top - 4, r: r.right, b: r.bottom } : null; } return ctlRect; };
   const items: LabelItem[] = named.map((x) => { const c = centroid(x.outline), k = rank(x); return { id: x.id, text: shortName(x), at: [c[0], Math.max(x.top, x.ridge ?? 0) + 2.5, -c[1]], rank: k, kind: kindOf(x), maxDist: k === 0 ? 3000 : k === 1 ? 1700 : 560 }; });
   for (const a of areas(m)) items.push({ id: `area/${a.name}`, text: a.name, at: [a.at[0], ter.at(a.at[0], -a.at[1]) + 2, -a.at[1]], rank: 1, kind: 'area', maxDist: 900 });
   items.push({ id: 'you', text: 'You', at: [0, 0, 0], rank: 0, kind: 'you', maxDist: 900 }); const labels = new Labels($('#labels'), items);
@@ -359,7 +361,7 @@ async function boot() {
     ctx?.update(cam.position); models.update(cam.position, dt); if (park.parked.group.visible && park.parked.update(cam.position)) dirty = true;
     r.info.reset(); r.render(scene, cam);
     if (mode === 'map') {
-      labels.move('you', [player.pos.x, player.pos.y + 2.1, player.pos.z]); const f = new Set(matches); if (ui.selected) f.add(ui.selected.id); if (hover) f.add(hover); if (!dbg) labels.update(cam, innerWidth, innerHeight, reach, f, matches.size > 0);
+      labels.move('you', [player.pos.x, player.pos.y + 2.1, player.pos.z]); const f = new Set(matches); if (ui.selected) f.add(ui.selected.id); if (hover) f.add(hover); if (dest) f.add(dest.id); const pinned = [ui.selected?.id, dest?.id].filter((v): v is string => !!v), inset = ui.panelInset(), ctl = ctlBox(), block = [inset.left ? { l: 0, t: 0, r: inset.left, b: innerHeight } : inset.bottom ? { l: 0, t: innerHeight - inset.bottom, r: innerWidth, b: innerHeight } : null, ctl].filter((v) => !!v) as { l: number; t: number; r: number; b: number }[]; if (!dbg) labels.update(cam, innerWidth, innerHeight, reach, f, matches.size > 0, pinned, block);
       scaleBar(reach); needle.style.transform = `rotate(${(-orbit.cur.az * 180) / Math.PI}deg)`; const flat = orbit.cur.tilt < 0.15; tiltB.textContent = flat ? '3D' : '2D'; tiltB.setAttribute('aria-label', flat ? 'Tilt the view' : 'Look straight down');
     }
     T1.set(FOUNTAIN.e - cam.position.x, 0, -FOUNTAIN.n - cam.position.z).normalize(); T2.setFromMatrixColumn(cam.matrixWorld, 0); snd.update(dt, mode === 'play' ? Math.hypot(pos.x - FOUNTAIN.e, pos.z + FOUNTAIN.n) : 999, bk, T1.dot(T2));
