@@ -19,6 +19,25 @@ const hit = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(s
   return t === e || e.contains(t) ? 'ok' : `blocked by ${t?.id || t?.className || t?.tagName}`; }, sel);
 const overflow = (p) => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth);
 const sections = {
+  /** what each start-up path downloads: the flat map never fetches the 3D code, and the 3D map is usable before walking physics arrives */
+  async loading() {
+    const files = (p) => { const l = []; p.on('requestfinished', async (r) => { const u = r.url(); if (/\.(js|wasm)(\?|$)/.test(u)) { const z = (await r.sizes().catch(() => null))?.responseBodySize ?? 0; l.push({ u: u.replace(/.*\/assets\//, ''), z }); } }); return l; };
+    for (const [n, path, kind] of [['flat map (no WebGL)', '?test=1', 'nogl'], ['forced 2D', '?test=1&2d', 'gpu']]) {
+      const c = await (await browser(kind)).newContext({ viewport: { width: 390, height: 844 }, ...PHONE }), p = await c.newPage(), l = files(p); await p.goto(BASE + path); await p.waitForFunction(() => window.__flat, null, { timeout: 60000 }); await p.waitForTimeout(1500);
+      ok(`${n}: no Three.js, app or physics code is downloaded`, !l.some((x) => /^(three|main|rapier|GLTFLoader)-/.test(x.u)), l.map((x) => x.u).join(' ')); await c.close();
+    }
+    const c = await (await browser('gpu')).newContext({ viewport: { width: 1280, height: 720 } }), p = await c.newPage(), l = files(p), t0 = Date.now(); await p.goto(BASE + '?test=1');
+    await p.waitForFunction(() => window.__sim, null, { timeout: 120000 }); const tMap = Date.now() - t0, early = await p.evaluate(() => !!__sim.ph);
+    await p.fill('#q', 'library'); await p.keyboard.press('Enter'); await p.click('#place .acts .primary'); ok('3D: directions work whether or not physics has arrived', /min walk/.test(await p.textContent('#place .route')), `physics ready at map start: ${early}`);
+    await p.waitForFunction(() => !!__sim.ph, null, { timeout: 60000 }); const tPh = Date.now() - t0; ok('3D: walking physics loads after the map', l.some((x) => /^rapier_wasm3d_bg-.*\.wasm$/.test(x.u)), `map ${tMap} ms, physics ${tPh} ms`);
+    ok('3D: physics is fetched as a .wasm file, not inlined', !l.some((x) => /^rapier-/.test(x.u) && x.z > 400000), l.filter((x) => /rapier/.test(x.u)).map((x) => `${x.u} ${x.z}`).join(' '));
+    await p.click('#walkhere'); ok('3D: Walk here works once physics is in', await p.waitForFunction(() => __sim.mode === 'play', null, { timeout: 30000 }).then(() => true, () => false)); await c.close();
+    // walking requested before physics has arrived: the request waits, says so, then goes
+    const c2 = await (await browser('gpu')).newContext({ viewport: { width: 1280, height: 720 } }), q = await c2.newPage(); let release; const gate = new Promise((f) => (release = f));
+    await q.route('**/*.wasm', async (r) => { await gate; await r.continue(); }); await q.goto(BASE + '?test=1'); await q.waitForFunction(() => window.__sim, null, { timeout: 120000 });
+    await q.evaluate(() => __sim.walk()); ok('walking before physics says it is loading', /Loading walking/.test(await q.textContent('#hint')) && (await q.evaluate(() => __sim.mode)) === 'map');
+    release(); ok('…and starts by itself when physics arrives', await q.waitForFunction(() => __sim.mode === 'enter' || __sim.mode === 'play', null, { timeout: 30000 }).then(() => true, () => false)); await c2.close();
+  },
   /** the fallback notice and other status lines must never take taps meant for the search box or the place card */
   async notice() {
     const modes = [['3D with a notice', '?test=1&place=nowhere-hall', 'gpu'], ['forced 2D', '?test=1&2d', 'gpu'], ['no WebGL', '?test=1', 'nogl']];

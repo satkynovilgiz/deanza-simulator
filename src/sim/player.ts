@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Physics, STEP } from './physics';
+import { STEP, type Physics } from './physics';
 import { WHEEL_R } from './avatar';
 
 /** One tick of intent. x = right, y = forward, both -1..1 in camera space. */
@@ -11,7 +11,11 @@ export const IDLE: Intent = { x: 0, y: 0, run: false, jump: false, yaw: 0 };
 export class Player {
   pos = new THREE.Vector3(); prev = new THREE.Vector3(); vel = new THREE.Vector3(); heading = 0; prevHeading = 0; turn = 0; grounded = true; landing = 0; safe = new THREE.Vector3(); private safeT = 0; private airT = 0; private coyote = 0;
   bike: null | { speed: number; steer: number; lean: number; roll: number; crank: number; coast: boolean } = null; travelled = 0;
-  constructor(private ph: Physics, private bounds: (x: number, z: number) => boolean, private ground: (x: number, z: number) => number = () => -24) {}
+  /** `ph` may arrive later (physics loads after the map): until then only teleport works, which is all the map needs */
+  constructor(private phys: Physics | null, private bounds: (x: number, z: number) => boolean, private ground: (x: number, z: number) => number = () => -24) {}
+  get ready() { return !!this.phys; }
+  attach(ph: Physics) { this.phys = ph; }
+  private get ph(): Physics { if (!this.phys) throw new Error('Walking is still loading.'); return this.phys; }
   teleport(x: number, y: number, z: number, heading: number) { this.pos.set(x, y, z); this.prev.copy(this.pos); this.vel.set(0, 0, 0); this.heading = this.prevHeading = heading; this.safe.copy(this.pos); this.grounded = true; if (this.bike) this.bike.speed = 0; }
   /** places the player on the highest walkable surface below (x, z); returns false if the spot is inside something */
   place(x: number, z: number, heading: number) { const g = this.ph.ground(x, 30, z, 80); if (g === null) return false; const p = new THREE.Vector3(x, g + 0.03, z); if (!this.ph.free(p)) return false; this.teleport(p.x, p.y, p.z, heading); return true; }
