@@ -45,3 +45,14 @@ Not inspected: the college's virtual tour page and any other campus simulator. `
 - Vehicle dimensions: typical ranges for US compact cars, sedans, SUVs, pickups, minivans and electric cars, not any one model. No brands, badges or plates.
 - Sun position: the existing `sunDirection()` astronomical approximation at the campus origin; Pacific time and daylight saving from the browser's time zone data.
 - Streets outside the campus: OpenStreetMap centrelines at the data's road-class widths (15, 13, 11, 9 m), draped on the lidar terrain. Widths are not surveyed; the gutter, double yellow centre line and lane dashes are illustrative, since lane counts and markings are not in the data. Highway 85 stays as the NAIP aerial photo.
+
+## Phase 6: streets, ground and planting (what is mapped and what is illustrative)
+- Street centrelines: OpenStreetMap. Widths: road-class defaults, not surveyed. Divided roads (one OSM line per direction) are detected
+  from the data (a parallel street within the two half-widths plus 2 m) and drawn as one-way halves: no yellow centre line, no gutter
+  where the halves overlap. This removes doubled and conflicting markings; it does not make the lane layout surveyed.
+- Crosswalks: drawn where two differently named streets of at least 11 m class width meet. Illustrative: crossing positions, signals
+  and markings are not in the data.
+- Parking: no live availability, permits or rates are shown, and parking cards say so. Accessible parking is not placed, because no
+  verified locations are in the project (search answers that honestly).
+- Ground: per-slab concrete variation, soil at bed edges, and close-up grass detail are procedural shading of the mapped surfaces.
+  Contact shade sits only under surveyed trees and placed shrubs; nothing new is scattered.

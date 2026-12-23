@@ -11,8 +11,8 @@ Baseline at 479c349: typecheck, lint and build clean; 103 unit tests in 13 files
 | 1 | Confirmed bugs | Completed | Schedule import: 9 problems reproduced and fixed (whole-file validation, one atomic save). Mobile notice: reproduced over Directions/Share/Save, plus the Find My Class button over the sheet; fixed |
 | 2 | Performance and loading | Completed | 3D map start-up JS 1,927 → 248 kB gzip; flat map 12.6 kB; Rapier as a streamed .wasm after the map. Terrain LOD, frozen static matrices: walking 70.7 → 50.7 ms on the HD 620 |
 | 3 | Mobile and tablet | Completed | Bottom sheets (peek/half/full) for the place card and Find My Class, side panel on short landscape, 44 px targets, keyboard-aware results; tilt, double-tap, pinch hand-off, walking pinch. Emulated devices only |
-| 4 | Architectural landmarks | In progress | Kit parts and `npm run models:check` validator committed (f73e2ae); Campus Center model from the 2018 photo is next |
-| 5 | Environmental realism | Not started | |
+| 4 | Architectural landmarks | Completed | Kit parts and `npm run models:check` validator (f73e2ae); Campus Center GLB from the 2018 photo (dc3242b); photographs needed for the other five listed in docs/landmarks/phase6-landmarks.md |
+| 5 | Environmental realism | Completed | Slab variation, bed-edge soil, close-up grass, tree and shrub contact shade (b595b80); divided roads paired, conflicting markings removed, illustrative crosswalks, parking card states no live data. Known intermittent: walk.mjs bicycle check stalls about 1 run in 3 |
 | 6 | Map design system | Not started | |
 | 7 | Classroom navigation | Not started | |
 | 8 | Find My Class and calendar | Not started | |

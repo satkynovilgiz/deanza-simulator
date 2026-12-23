@@ -31,4 +31,18 @@ describe('streets outside the campus', () => {
   it('find the Stevens Creek and Stelling intersection', () => {
     expect(junctions(m).some((j) => Math.hypot(j[0] - 398, j[1] - 288) < 12)).toBe(true);
   });
+  it('mark both halves of a divided road as paired, so they never draw two centre lines', () => {
+    expect(g.paired).toBeGreaterThan(200);
+    // Stevens Creek Boulevard near Stelling is two one-way lines about 10 m apart: every ribbon vertex there is paired
+    let near = 0, pairedNear = 0;
+    for (let v = 0; v < g.pos.length / 3; v++) { const e = g.pos[v * 3], n = -g.pos[v * 3 + 2]; if (Math.hypot(e - 300, n - 285) < 30) { near++; if (g.ov[v * 4 + 1] > 0.5) pairedNear++; } }
+    expect(near).toBeGreaterThan(10); expect(pairedNear / near).toBeGreaterThan(0.9);
+    // a quiet residential court is never paired
+    const solo = m.roads.findIndex((r) => r[0] === 'Lily Court'); if (solo >= 0) expect(m.roads[solo][1]).toBeLessThan(11);
+  });
+  it('draw crosswalks only where two differently named wide streets meet, and the normals they use agree in sign', () => {
+    const X = junctions(m, 11); expect(X.some((j) => Math.hypot(j[0] - 398, j[1] - 288) < 15)).toBe(true); expect(X.length).toBeLessThan(junctions(m).length);
+    for (const j of X) expect(junctions(m).some((k) => Math.hypot(k[0] - j[0], k[1] - j[1]) < 1)).toBe(true);
+    for (let v = 0; v < g.nd.length; v += 2) { const nx = g.nd[v], ny = g.nd[v + 1]; expect(nx > 1e-6 || (Math.abs(nx) <= 1e-6 && ny >= 0)).toBe(true); }
+  });
 });

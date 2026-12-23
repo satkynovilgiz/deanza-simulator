@@ -67,6 +67,8 @@ export class Explorer {
   private show(p: Place | null, note = '') {
     const c = this.card; document.body.classList.toggle('placed', !!p); c.hidden = !p; if (!p) { c.replaceChildren(); this.sheet.set(this.sheet.state); return; } const b = p.b!, f = infoFor(b), head = el('header'), x = el('button', 'x'); x.type = 'button'; x.setAttribute('aria-label', 'Close place'); x.textContent = '×'; x.onclick = () => this.choose(null);
     const h = el('h2', '', p.name), sub = el('p', `sub k-${f.kind}`); sub.append(el('i'), KINDS[f.kind] + (b.ref && !p.name.includes(b.ref) ? ` · ${b.ref}` : '')); head.append(h, x); c.replaceChildren(head, sub); if (note) c.append(el('p', 'note', note));
+    // the map has no live data about parking, and must not look as if it had
+    if (f.kind === 'parking') c.append(el('p', 'note parking-note', 'This map does not show free spaces, permits or rates. Check the college parking page before you come.'));
     const acts = el('div', 'acts'), dir = el('button', 'primary', 'Directions'); dir.type = 'button'; const out = el('div', 'route'); out.setAttribute('role', 'status'); acts.append(dir);
     // share link: ?place=<stable name>, through the system share sheet where there is one
     const sh = el('button', '', 'Share'); sh.type = 'button'; sh.id = 'share'; sh.onclick = async () => {
