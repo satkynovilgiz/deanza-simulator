@@ -1,5 +1,6 @@
 import type { Place } from '../nav';
 import type { Located } from '../rooms';
+import { Sheet } from './sheet';
 import { clock12, type ImportResult, DAY_NAMES, DAY_SHORT, fit, legs, nextClass, Schedule, walkMinutes, WALK_SPEED, whenText, type ClassEntry } from '../schedule';
 
 /** what the panel needs from the map; the panel itself knows nothing about 3D */
@@ -22,15 +23,16 @@ const CONF = { room: ['Room placed', 'ok'], building: ['Building only', 'warn'],
  * preview a class on foot. Schedules stay in this browser. Walking times are estimates and are always labelled so.
  */
 export class ClassesPanel {
-  root = document.getElementById('classes')!; open = false; private view: 'today' | 'week' = 'today'; private editing: ClassEntry | null | 'new' = null; private speed: number;
+  root = document.getElementById('classes')!; open = false; private sheet = new Sheet(this.root, '--classes-h'); private view: 'today' | 'week' = 'today'; private editing: ClassEntry | null | 'new' = null; private speed: number;
   constructor(public sched: Schedule, private host: ClassHost, private now = () => new Date()) {
     let saved: string | null = null; try { saved = localStorage.getItem(SKEY); } catch { /* storage blocked */ } this.speed = +(saved ?? WALK_SPEED) || WALK_SPEED;
     document.getElementById('classbtn')!.onclick = () => this.toggle(true);
     this.root.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (this.editing) { this.editing = null; this.render(); } else this.toggle(false); } });
   }
-  toggle(on: boolean) { this.open = on; this.root.hidden = !on; document.body.classList.toggle('classing', on); this.host.toggled(on); if (on) { this.render(); (this.root.querySelector('h2') as HTMLElement | null)?.focus(); } else document.getElementById('classbtn')?.focus(); }
+  toggle(on: boolean) { this.open = on; this.root.hidden = !on; if (!on) this.sheet.set('half'); document.body.classList.toggle('classing', on); this.host.toggled(on); if (on) { this.render(); (this.root.querySelector('h2') as HTMLElement | null)?.focus(); } else document.getElementById('classbtn')?.focus(); }
   private place(e: ClassEntry) { return this.host.locate(e.room, this.host.buildings.find((b) => b.id === e.building) ?? null); }
-  render() {
+  render() { this.draw(); this.sheet.attach(this.editing ? 'full' : this.sheet.state); }
+  private draw() {
     const r = this.root; r.replaceChildren();
     const head = el('header'), h = el('h2', '', 'Find My Class'); h.id = 'classes-h'; h.tabIndex = -1; const x = btn('Close', 'close', 'Close Find My Class'); x.onclick = () => this.toggle(false); head.append(h, x); r.append(head);
     if (this.editing) { r.append(this.form(this.editing === 'new' ? null : this.editing)); return; }

@@ -61,9 +61,9 @@ summary { min-height: 40px; cursor: pointer; padding-top: 8px; }
 #dev { position: fixed; left: 8px; bottom: 8px; margin: 0; padding: 8px 10px; background: #000b; color: #cfe; font: 12px/1.4 Consolas, monospace; pointer-events: none; white-space: pre; z-index: 5; }
 @media (max-width: 720px) {
   #find { width: auto; right: var(--side); max-height: 58dvh; } #chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 2px 14px 6px; } .chip { flex: none; }
-  #place { position: fixed; left: 0; right: 0; bottom: 0; max-height: 46dvh; border-radius: 16px 16px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); } .placed :is(#credit, #modes) { display: none; } .placed[data-mode=walk] #modes { display: flex; }
+  .placed :is(#credit, #modes) { display: none; } .placed[data-mode=walk] #modes { display: flex; }
   #modes { top: auto; bottom: calc(34px + env(safe-area-inset-bottom)); right: auto; left: 50%; transform: translateX(-50%); } [data-mode=walk] #modes { top: var(--top); bottom: auto; left: auto; right: var(--side); transform: none; }
-  #controls { bottom: 100px; } .placed #controls { bottom: calc(46dvh + 12px); } .pair, .placed #c-home, .placed #c-time { display: none; }
+  #controls { bottom: 100px; } .pair, .placed #c-home, .placed #c-time { display: none; }
   #credit { left: 0; border-radius: 0; justify-content: center; flex-wrap: wrap; gap: 0 10px; font-size: 11px; } .lb { font-size: 12px; } .lb.r0 { font-size: 13px; }
   #lookwrap { grid-template-columns: 1fr; } #lookc { max-height: 240px; object-fit: contain; } #settings { grid-template-columns: 1fr; } #mini { width: 104px; height: 104px; top: 72px; } #guide { top: 72px; left: 12px; transform: none; max-width: calc(100vw - 140px); } dialog { padding: 14px; } #keys { display: none; } #hint { width: max-content; }
 }
@@ -121,3 +121,39 @@ body:not([data-mode=map]) #classbtn, .touring #classbtn, .classing #classbtn, .c
 #photo-exit:hover, #photo-exit:focus-visible { opacity: 1; } #photo-exit kbd { font: inherit; opacity: .7; }
 @media (prefers-reduced-motion: reduce) { #photo-exit { transition: none; } }
 button.save[aria-pressed=true] { background: #fdf0d5; border-color: #e3c47a; }
+
+/* ---- Phase 6: phone bottom sheet, short landscape side panel, touch sizes ---- */
+.sheet-handle { display: none; }
+@media (max-width: 720px) and (min-height: 501px) {
+  #place { position: fixed; left: 0; right: 0; bottom: 0; max-height: 46dvh; border-radius: 16px 16px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); padding-left: calc(16px + env(safe-area-inset-left)); padding-right: calc(16px + env(safe-area-inset-right)); }
+  :is(#place, #classes)[data-sheet] { max-height: none; padding-top: 0; overscroll-behavior: contain; transition: height .22s cubic-bezier(.2, .8, .2, 1); }
+  :is(#place, #classes).sheet-instant, :is(#place, #classes).sheet-drag { transition: none; }
+  :is(#place, #classes)[data-sheet] .sheet-handle { display: block; position: sticky; top: 0; z-index: 1; width: calc(100% + 32px); height: 26px; margin: 0 -16px; padding: 0; border: 0; border-radius: 16px 16px 0 0; background: inherit; touch-action: none; cursor: grab; }
+  :is(#place, #classes)[data-sheet] .sheet-handle::before { content: ''; display: block; width: 40px; height: 5px; margin: 0 auto; border-radius: 3px; background: #b6bec6; }
+  :is(#place, #classes)[data-sheet] .sheet-handle:focus-visible { outline: 2px solid var(--blue); outline-offset: -4px; }
+  :is(#place, #classes)[data-sheet] header { touch-action: none; }
+  /* solid panels on phones: the map behind made small text hard to read */
+  #classes, #tour { background: #fff; }
+  .placed #controls { bottom: calc(var(--sheet-h, 46dvh) + 12px); }
+  /* keep search results above the on-screen keyboard */
+  #find { max-height: min(58dvh, calc(var(--vvh, 100dvh) - var(--top) - 12px)); }
+}
+/* phones held sideways and other short screens: the card sits beside the map under the search box */
+@media (max-width: 720px) and (max-height: 500px) {
+  #find { width: min(340px, 56vw); right: auto; max-height: calc(100dvh - var(--top) - 8px - env(safe-area-inset-bottom)); }
+  #place { max-height: none; }
+  .placed #controls { bottom: 12px; }
+}
+/* card actions: wrap onto a second row instead of running off a narrow screen; labels are never cut */
+#place .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+#place .acts button { flex: 1 0 auto; }
+/* comfortable touch targets (44 px) on touch screens, without changing the mouse layout */
+@media (pointer: coarse) {
+  .chip, #place .acts button, #results li button, #controls button, #modes button, #classbtn, #tourbtn { min-height: 44px; }
+  #place .x, #qclear { min-width: 44px; min-height: 44px; }
+}
+/* settings on narrow screens: controls shrink instead of running past the dialog edge */
+#settings label > :is(select, input:not([type=checkbox])) { min-width: 0; max-width: 62%; }
+#settings label > output { flex: none; font-variant-numeric: tabular-nums; }
+@media (max-width: 420px) { #settings label { flex-wrap: wrap; } #settings label > :is(select, input[type=range]) { flex: 1 1 60%; } }
+dialog { max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }

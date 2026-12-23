@@ -1,5 +1,6 @@
 import type { Navigator, Place } from '../nav';
 import { BROWSE, infoFor, KINDS, kindOf, ofKind, SOURCE, type Kind } from '../places';
+import { Sheet, type SheetState } from './sheet';
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const el = <K extends keyof HTMLElementTagNameMap>(t: K, cls = '', text = '') => { const e = document.createElement(t); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 
@@ -15,13 +16,18 @@ export interface MapHost {
   walk: ((p: Place | null) => void) | null;
   /** where routes start, in words */
   from: string;
+  /** the phone sheet settled at a new height */
+  sheet?: (px: number, state: SheetState) => void;
 }
 
 const RECENT = 'deanza.recent.v1', SAVED = 'deanza.saved.v1';
 /** Search box, results and place card: one set of controls shared by the 3D map and the 2D fallback. */
 export class Explorer {
   private q = $<HTMLInputElement>('#q'); private list = $<HTMLUListElement>('#results'); private card = $('#place'); private clearB = $<HTMLButtonElement>('#qclear'); private items: { p: Place; note: string }[] = []; private i = -1; private kind: Kind | null = null; private chips = new Map<Kind, HTMLButtonElement>(); private avoid = false; selected: Place | null = null;
+  /** the place card as a phone bottom sheet; inactive on wider screens */
+  readonly sheet: Sheet;
   constructor(private nav: Navigator, private host: MapHost) {
+    this.sheet = new Sheet(this.card, '--sheet-h', (px, st) => this.host.sheet?.(px, st));
     const row = $('#chips'); for (const b of BROWSE) { const c = el('button', `chip k-${b.kind}`, b.label); c.type = 'button'; c.setAttribute('aria-pressed', 'false'); c.onclick = () => this.browse(this.kind === b.kind ? null : b.kind); row.append(c); this.chips.set(b.kind, c); }
     this.q.addEventListener('input', () => { this.setKind(null); this.run(); }); this.q.addEventListener('focus', () => { if (this.q.value.trim()) this.run(); else if (!this.kind) this.showRecent(); });
     this.q.addEventListener('keydown', (e) => {
@@ -59,7 +65,7 @@ export class Explorer {
     if (!p && !was) return; this.host.hover(null); this.host.clearRoute(); this.show(p, note); this.clearB.hidden = !this.q.value; this.host.select(p, fly);
   }
   private show(p: Place | null, note = '') {
-    const c = this.card; document.body.classList.toggle('placed', !!p); c.hidden = !p; if (!p) { c.replaceChildren(); return; } const b = p.b!, f = infoFor(b), head = el('header'), x = el('button', 'x'); x.type = 'button'; x.setAttribute('aria-label', 'Close place'); x.textContent = '×'; x.onclick = () => this.choose(null);
+    const c = this.card; document.body.classList.toggle('placed', !!p); c.hidden = !p; if (!p) { c.replaceChildren(); this.sheet.set(this.sheet.state); return; } const b = p.b!, f = infoFor(b), head = el('header'), x = el('button', 'x'); x.type = 'button'; x.setAttribute('aria-label', 'Close place'); x.textContent = '×'; x.onclick = () => this.choose(null);
     const h = el('h2', '', p.name), sub = el('p', `sub k-${f.kind}`); sub.append(el('i'), KINDS[f.kind] + (b.ref && !p.name.includes(b.ref) ? ` · ${b.ref}` : '')); head.append(h, x); c.replaceChildren(head, sub); if (note) c.append(el('p', 'note', note));
     const acts = el('div', 'acts'), dir = el('button', 'primary', 'Directions'); dir.type = 'button'; const out = el('div', 'route'); out.setAttribute('role', 'status'); acts.append(dir);
     // share link: ?place=<stable name>, through the system share sheet where there is one
@@ -79,5 +85,9 @@ export class Explorer {
     if (f.services.length) { const ul = el('ul', 'svc'); f.services.forEach((s) => ul.append(el('li', '', s))); c.append(el('h3', '', 'On the college map'), ul); }
     const dl = el('dl'), row = (a: string, v: string) => { dl.append(el('dt', '', a), el('dd', '', v)); }; row('Height', f.heightMeasured ? `${f.heightM.toFixed(1)} m, measured by lidar in 2020` : `About ${f.heightM.toFixed(0)} m, estimated`); row('Footprint', `${Math.round(f.areaM2 / 10) * 10} m²`); row('Entrance', this.nav.verified(p) ? 'Documented; directions end there' : 'Not documented; directions end at the nearest mapped path'); row('Exterior', f.exterior); c.append(dl);
     c.append(el('p', 'fine', `${f.services.length ? `Services: ${SOURCE}. ` : ''}Hours and room locations are not included.`)); c.scrollTop = 0;
+    // short phones open at the title and actions, so most of the map stays visible
+    this.sheet.attach(innerHeight < 700 ? 'peek' : 'half');
   }
+  /** screen space the open card takes: a bottom sheet on phones, a left panel elsewhere */
+  panelInset() { if (this.card.hidden) return { left: 0, bottom: 0 }; return this.sheet.active ? { left: 0, bottom: this.sheet.px } : { left: this.card.getBoundingClientRect().right, bottom: 0 }; }
 }

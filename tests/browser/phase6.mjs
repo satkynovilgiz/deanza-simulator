@@ -19,6 +19,46 @@ const hit = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(s
   return t === e || e.contains(t) ? 'ok' : `blocked by ${t?.id || t?.className || t?.tagName}`; }, sel);
 const overflow = (p) => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth);
 const sections = {
+  /** the phone place card is a bottom sheet with three heights; short landscape screens and desktops keep the side panel */
+  async sheet() {
+    const rest = (p) => p.waitForFunction(() => __sim.idle && !__sim.orbit.flying, null, { timeout: 30000 });
+    const sel = async (p, q = 'library') => { await p.evaluate((q) => __sim.ui.choose(__sim.nav.search(q)[0].place), q); await p.waitForSelector('#place:not([hidden])'); await p.waitForTimeout(350); await rest(p); };
+    const st = (p) => p.evaluate(() => ({ s: document.querySelector('#place').dataset.sheet ?? null, h: Math.round(document.querySelector('#place').getBoundingClientRect().height), top: Math.round(document.querySelector('#place').getBoundingClientRect().top) }));
+    /** the selected building's roof centre on screen, and whether it is above the sheet */
+    const seen = (p) => p.evaluate(() => { const s = __sim, b = s.ui.selected.b, c = b.outline.reduce((a, o) => [a[0] + o[0] / b.outline.length, a[1] + o[1] / b.outline.length], [0, 0]), v = s.cam.position.clone().set(c[0], b.top, -c[1]).project(s.cam); const y = ((1 - v.y) / 2) * innerHeight, x = ((v.x + 1) / 2) * innerWidth, top = document.querySelector('#place').getBoundingClientRect().top; return { x: Math.round(x), y: Math.round(y), clear: y < top - 8 && y > 60 && x > 0 && x < innerWidth }; });
+    const p = await open('?test=1', { viewport: { width: 390, height: 844 }, ...PHONE }); await rest(p); await sel(p);
+    let a = await st(p); ok('phone: the card opens as a half-height sheet', a.s === 'half' && Math.abs(a.h - 844 * 0.46) < 30, JSON.stringify(a));
+    let v = await seen(p); ok('phone: the selected building is in view above the sheet', v.clear, JSON.stringify(v));
+    const ctl = await p.evaluate(() => Math.round(document.querySelector('#controls').getBoundingClientRect().bottom)); ok('phone: map controls sit above the sheet', ctl <= a.top, `${ctl} vs ${a.top}`);
+    ok('phone: the handle is labelled and reachable', (await p.getAttribute('#place .sheet-handle', 'aria-label')) === 'Show all details' && (await hit(p, '#place .sheet-handle')) === 'ok', await hit(p, '#place .sheet-handle'));
+    await p.locator('#place .sheet-handle').tap(); await p.waitForTimeout(350); a = await st(p); ok('phone: tapping the handle expands the sheet', a.s === 'full' && a.h > 844 * 0.8, JSON.stringify(a));
+    const cdp = await p.context().newCDPSession(p), T = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+    const scrolled = await p.evaluate(() => { const c = document.querySelector('#place'); return c.scrollHeight > c.clientHeight; });
+    if (scrolled) { await T('touchStart', [[195, 700]]); for (let i = 1; i <= 8; i++) { await T('touchMove', [[195, 700 - i * 30]]); await p.waitForTimeout(16); } await T('touchEnd', []); await p.waitForTimeout(300); ok('phone: the expanded sheet scrolls with a finger', (await p.evaluate(() => document.querySelector('#place').scrollTop)) > 20 && (await st(p)).s === 'full'); }
+    await p.focus('#place .sheet-handle'); await p.keyboard.press('ArrowDown'); await p.waitForTimeout(350); ok('phone: ArrowDown on the handle steps the sheet down', (await st(p)).s === 'half');
+    a = await st(p); const hy = a.top + 12; await T('touchStart', [[195, hy]]); for (let i = 1; i <= 10; i++) { await T('touchMove', [[195, hy + i * 26]]); await p.waitForTimeout(16); } await T('touchEnd', []); await p.waitForTimeout(400);
+    a = await st(p); ok('phone: dragging the handle down collapses to the title and actions', a.s === 'peek' && a.h < 260, JSON.stringify(a)); await rest(p);
+    ok('phone: Directions still reachable when collapsed', (await hit(p, '#place .acts .primary')) === 'ok', await hit(p, '#place .acts .primary'));
+    const small = await p.evaluate(() => [...document.querySelectorAll('#place button, #chips .chip, #controls button')].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 43.5).map((b) => `${b.className || b.id || b.textContent}:${b.getBoundingClientRect().height | 0}`));
+    ok('phone: touch targets are at least 44 px tall', !small.length, small.join(' '));
+    ok('phone: no sideways scrolling', (await overflow(p)) <= 0); await p.screenshot({ path: `${OUT}/sheet-390x844-peek.png` });
+    // rotate to landscape and back
+    await p.setViewportSize({ width: 844, height: 390 }); await p.waitForTimeout(500); a = await st(p); ok('rotated to landscape: the sheet becomes the side panel', a.s === null && (await p.evaluate(() => document.querySelector('#place').getBoundingClientRect().right)) < 844 * 0.6, JSON.stringify(a));
+    await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(500); a = await st(p); ok('rotated back: the sheet returns', a.s !== null && (await overflow(p)) <= 0, JSON.stringify(a));
+    await p.locator('#place .x').tap(); await p.waitForTimeout(200); ok('closing the card frees the controls', (await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--sheet-h').trim())) === '0px');
+    ok('phone: no errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
+    // short phone opens at the title and actions; tiny landscape gets a side panel
+    const q = await open('?test=1', { viewport: { width: 375, height: 667 }, ...PHONE }); await rest(q); await sel(q, 'forum'); a = await st(q); v = await seen(q);
+    ok('375×667: opens collapsed with the building in view', a.s === 'peek' && v.clear, JSON.stringify({ a, v })); await q.screenshot({ path: `${OUT}/sheet-375x667.png` });
+    await q.setViewportSize({ width: 320, height: 568 }); await sel(q, 'library'); await q.locator('#place .sheet-handle').tap(); await q.waitForTimeout(300); await q.locator('#place .sheet-handle').tap(); await q.waitForTimeout(400);
+    const cq = await q.context().newCDPSession(q), TQ = (type, pts) => cq.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) }), can = await q.evaluate(() => { const c = document.querySelector('#place'); return c.scrollHeight - c.clientHeight; });
+    await TQ('touchStart', [[160, 500]]); for (let i = 1; i <= 8; i++) { await TQ('touchMove', [[160, 500 - i * 30]]); await q.waitForTimeout(16); } await TQ('touchEnd', []); await q.waitForTimeout(400);
+    ok('320×568: the expanded sheet scrolls with a finger and stays expanded', can > 0 && (await q.evaluate(() => document.querySelector('#place').scrollTop)) > 20 && (await st(q)).s === 'full', `overflow ${can}px`); await q.context().close();
+    const r = await open('?test=1', { viewport: { width: 568, height: 320 }, ...PHONE }); await rest(r); await sel(r, 'forum'); const box = await r.evaluate(() => { const b = document.querySelector('#place').getBoundingClientRect(); return { l: b.left | 0, r: b.right | 0, b: b.bottom | 0 }; });
+    v = await seen(r); ok('568×320 landscape: the card is a side panel and the building is beside it', !(await st(r)).s && box.r < 568 * 0.62 && box.b <= 320 && v.x > box.r, JSON.stringify({ box, v })); await r.screenshot({ path: `${OUT}/sheet-568x320.png` }); await r.context().close();
+    const d = await open('?test=1', { viewport: { width: 1280, height: 720 } }); await rest(d); await sel(d); v = await seen(d);
+    ok('desktop: no sheet, and the building is right of the panel', !(await st(d)).s && v.x > (await d.evaluate(() => document.querySelector('#place').getBoundingClientRect().right)), JSON.stringify(v)); await d.context().close();
+  },
   /** scene upkeep: frozen scenery never moves, the terrain uses its coarse level far away, and repeated switching does not leak GPU resources */
   async static() {
     const p = await open('?test=1'); await p.waitForFunction(() => !!__sim.ph, null, { timeout: 60000 });
