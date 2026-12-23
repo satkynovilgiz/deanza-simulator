@@ -1,7 +1,7 @@
 :root { --ink: #1c2126; --mut: #59636d; --card: #fffffff2; --line: #d9dde1; --acc: #8a2433; --acc-d: #6f1a27; --blue: #1769d2; --r: 10px; font: 16px/1.45 "Segoe UI", system-ui, sans-serif; color: var(--ink); --top: max(14px, env(safe-area-inset-top)); --side: max(14px, env(safe-area-inset-left)); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #b7cadb; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #b7cadb; overscroll-behavior: none; /* no pull-to-refresh or bounce while using the map */ }
 #view, #flat { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; cursor: grab; }
 :is(#view, #flat):active { cursor: grabbing; } #view.over { cursor: pointer; }
 button, input, select { font: inherit; color: inherit; }
@@ -30,7 +30,10 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #controls { right: var(--side); bottom: 52px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; } #controls button { width: 44px; padding: 0; display: grid; place-items: center; border: 0; background: none; font-size: 14px; font-weight: 650; border-radius: var(--r); } #controls > button { background: var(--card); } #controls button:hover { background: #fff; } .pair { display: flex; flex-direction: column; } .pair button { font-size: 22px !important; font-weight: 400 !important; } .pair button + button { border-top: 1px solid var(--line) !important; border-radius: 0 0 var(--r) var(--r) !important; } #c-north svg { width: 30px; height: 30px; stroke: none; } .n { fill: #c8352b; } .s { fill: #a6aeb6; }
 #modes { right: var(--side); top: var(--top); display: flex; padding: 4px; gap: 2px; } #modes button { min-height: 40px; border: 0; background: none; border-radius: 7px; padding: 0 15px; } #modes button:hover { background: #e6ebf0; } #modes [aria-pressed=true] { background: var(--ink) !important; color: #fff; } #m-set { padding: 0 11px !important; }
 #credit { position: fixed; right: 0; bottom: 0; z-index: 2; display: flex; gap: 12px; padding: 3px 10px calc(3px + env(safe-area-inset-bottom)); font-size: 12px; color: #2b333a; background: #ffffffb8; border-top-left-radius: 6px; } #credit a { color: inherit; }
-#hint { position: fixed; z-index: 4; left: 50%; bottom: 84px; transform: translateX(-50%); max-width: 90vw; padding: 8px 14px; border-radius: 8px; background: #1c2126e0; color: #fff; opacity: 0; visibility: hidden; transition: opacity .25s, visibility .25s; } #hint.on { opacity: 1; visibility: visible; }
+/* a status line, never a control: clicks and taps go through it to the map and the buttons underneath */
+#hint { position: fixed; z-index: 4; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: min(90vw, 560px); pointer-events: none; text-align: center; padding: 8px 14px; border-radius: 8px; background: #1c2126e0; color: #fff; opacity: 0; visibility: hidden; transition: opacity .25s, visibility .25s; } #hint.on { opacity: 1; visibility: visible; }
+/* phones and short landscape screens keep their sheets and actions at the bottom, so the notice sits under the search bar instead */
+@media (max-width: 720px), (max-height: 500px) { #hint { top: calc(74px + env(safe-area-inset-top)); bottom: auto; max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)); font-size: 14px; line-height: 1.35; padding: 7px 12px; } }
 
 #labels { position: fixed; inset: 0; overflow: hidden; pointer-events: none; } .lb { position: absolute; left: 0; top: 0; display: block; padding-bottom: 5px; white-space: nowrap; text-align: center; font-size: 13px; line-height: 1.15; font-weight: 600; opacity: 0; visibility: hidden; transition: opacity .18s, visibility .18s; will-change: transform; } .lb.on { opacity: 1; visibility: visible; }
 .lb span { display: block; color: #fff; text-shadow: 0 0 3px #10161c, 0 0 3px #10161c, 0 1px 5px #10161ccc, 0 0 8px #10161c99; } .lb i { display: block; width: 11px; height: 11px; margin: 3px auto 0; border-radius: 50%; background: var(--k); border: 2px solid #fff; box-shadow: 0 1px 3px #0008; } .lb i { order: 2; } .lb { flex-direction: column; } .lb.on, .lb { display: flex; align-items: center; } .lb.r0 { font-size: 15px; } .lb.r2 { font-size: 12px; } .lb.r2 i { width: 8px; height: 8px; border-width: 1.5px; } .k-area.lb { font-weight: 500; font-style: italic; } .k-area i { display: none; } .k-you { --k: var(--blue); } .lb.k-you i { width: 16px; height: 16px; border-width: 3px; } .lb.sel span { background: var(--ink); text-shadow: none; padding: 5px 10px; border-radius: 7px; font-size: 14px; }
@@ -58,11 +61,11 @@ summary { min-height: 40px; cursor: pointer; padding-top: 8px; }
 #dev { position: fixed; left: 8px; bottom: 8px; margin: 0; padding: 8px 10px; background: #000b; color: #cfe; font: 12px/1.4 Consolas, monospace; pointer-events: none; white-space: pre; z-index: 5; }
 @media (max-width: 720px) {
   #find { width: auto; right: var(--side); max-height: 58dvh; } #chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 2px 14px 6px; } .chip { flex: none; }
-  #place { position: fixed; left: 0; right: 0; bottom: 0; max-height: 46dvh; border-radius: 16px 16px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); } .placed :is(#credit, #modes) { display: none; } .placed[data-mode=walk] #modes { display: flex; }
+  .placed :is(#credit, #modes) { display: none; } .placed[data-mode=walk] #modes { display: flex; }
   #modes { top: auto; bottom: calc(34px + env(safe-area-inset-bottom)); right: auto; left: 50%; transform: translateX(-50%); } [data-mode=walk] #modes { top: var(--top); bottom: auto; left: auto; right: var(--side); transform: none; }
-  #controls { bottom: 100px; } .placed #controls { bottom: calc(46dvh + 12px); } .pair, .placed #c-home, .placed #c-time { display: none; }
+  #controls { bottom: 100px; } .pair, .placed #c-home, .placed #c-time { display: none; }
   #credit { left: 0; border-radius: 0; justify-content: center; flex-wrap: wrap; gap: 0 10px; font-size: 11px; } .lb { font-size: 12px; } .lb.r0 { font-size: 13px; }
-  #lookwrap { grid-template-columns: 1fr; } #lookc { max-height: 240px; object-fit: contain; } #settings { grid-template-columns: 1fr; } #mini { width: 104px; height: 104px; top: 72px; } #guide { top: 72px; left: 12px; transform: none; max-width: calc(100vw - 140px); } dialog { padding: 14px; } #keys { display: none; } #hint { bottom: 176px; width: max-content; }
+  #lookwrap { grid-template-columns: 1fr; } #lookc { max-height: 240px; object-fit: contain; } #settings { grid-template-columns: 1fr; } #mini { width: 104px; height: 104px; top: 72px; } #guide { top: 72px; left: 12px; transform: none; max-width: calc(100vw - 140px); } dialog { padding: 14px; } #keys { display: none; } #hint { width: max-content; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
@@ -82,6 +85,8 @@ body:not([data-mode=map]) #scale, .placed #scale, .listing #scale { display: non
 /* campus tour: an optional control, never started on its own */
 #tourbtn { position: fixed; z-index: 3; left: var(--side); bottom: 58px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--card); box-shadow: 0 1px 2px #0d1a2633, 0 4px 18px #0d1a2626; font-weight: 600; }
 body:not([data-mode=map]) #tourbtn, .placed #tourbtn, .listing #tourbtn, .touring #tourbtn { display: none; }
+/* the place sheet owns the bottom of a phone screen: the floating Find My Class button would sit on its Directions button */
+@media (max-width: 720px), (max-height: 500px) { .placed #classbtn, .listing #classbtn { display: none; } }
 #tour { position: fixed; z-index: 4; left: 50%; bottom: 24px; transform: translateX(-50%); width: min(560px, calc(100vw - 32px)); padding: 14px 16px; background: var(--card); border-radius: var(--r); box-shadow: 0 1px 2px #0d1a2633, 0 4px 18px #0d1a2626; }
 #tour h2 { margin: 2px 0 4px; font-size: 18px; } #tour p { margin: 0 0 6px; } #tour .step { font-size: 12px; font-weight: 600; opacity: .7; } #tour .fine { font-size: 11px; opacity: .7; }
 #tour .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } #tour .acts button { min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #0d1a2626; background: none; } #tour .acts .primary { background: #8c1d2c; color: #fff; border-color: transparent; }
@@ -116,3 +121,39 @@ body:not([data-mode=map]) #classbtn, .touring #classbtn, .classing #classbtn, .c
 #photo-exit:hover, #photo-exit:focus-visible { opacity: 1; } #photo-exit kbd { font: inherit; opacity: .7; }
 @media (prefers-reduced-motion: reduce) { #photo-exit { transition: none; } }
 button.save[aria-pressed=true] { background: #fdf0d5; border-color: #e3c47a; }
+
+/* ---- Phase 6: phone bottom sheet, short landscape side panel, touch sizes ---- */
+.sheet-handle { display: none; }
+@media (max-width: 720px) and (min-height: 501px) {
+  #place { position: fixed; left: 0; right: 0; bottom: 0; max-height: 46dvh; border-radius: 16px 16px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); padding-left: calc(16px + env(safe-area-inset-left)); padding-right: calc(16px + env(safe-area-inset-right)); }
+  :is(#place, #classes)[data-sheet] { max-height: none; padding-top: 0; overscroll-behavior: contain; transition: height .22s cubic-bezier(.2, .8, .2, 1); }
+  :is(#place, #classes).sheet-instant, :is(#place, #classes).sheet-drag { transition: none; }
+  :is(#place, #classes)[data-sheet] .sheet-handle { display: block; position: sticky; top: 0; z-index: 1; width: calc(100% + 32px); height: 26px; margin: 0 -16px; padding: 0; border: 0; border-radius: 16px 16px 0 0; background: inherit; touch-action: none; cursor: grab; }
+  :is(#place, #classes)[data-sheet] .sheet-handle::before { content: ''; display: block; width: 40px; height: 5px; margin: 0 auto; border-radius: 3px; background: #b6bec6; }
+  :is(#place, #classes)[data-sheet] .sheet-handle:focus-visible { outline: 2px solid var(--blue); outline-offset: -4px; }
+  :is(#place, #classes)[data-sheet] header { touch-action: none; }
+  /* solid panels on phones: the map behind made small text hard to read */
+  #classes, #tour { background: #fff; }
+  .placed #controls { bottom: calc(var(--sheet-h, 46dvh) + 12px); }
+  /* keep search results above the on-screen keyboard */
+  #find { max-height: min(58dvh, calc(var(--vvh, 100dvh) - var(--top) - 12px)); }
+}
+/* phones held sideways and other short screens: the card sits beside the map under the search box */
+@media (max-width: 720px) and (max-height: 500px) {
+  #find { width: min(340px, 56vw); right: auto; max-height: calc(100dvh - var(--top) - 8px - env(safe-area-inset-bottom)); }
+  #place { max-height: none; }
+  .placed #controls { bottom: 12px; }
+}
+/* card actions: wrap onto a second row instead of running off a narrow screen; labels are never cut */
+#place .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+#place .acts button { flex: 1 0 auto; }
+/* comfortable touch targets (44 px) on touch screens, without changing the mouse layout */
+@media (pointer: coarse) {
+  .chip, #place .acts button, #results li button, #controls button, #modes button, #classbtn, #tourbtn { min-height: 44px; }
+  #place .x, #qclear { min-width: 44px; min-height: 44px; }
+}
+/* settings on narrow screens: controls shrink instead of running past the dialog edge */
+#settings label > :is(select, input:not([type=checkbox])) { min-width: 0; max-width: 62%; }
+#settings label > output { flex: none; font-variant-numeric: tabular-nums; }
+@media (max-width: 420px) { #settings label { flex-wrap: wrap; } #settings label > :is(select, input[type=range]) { flex: 1 1 60%; } }
+dialog { max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }

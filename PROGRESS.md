@@ -1,6 +1,23 @@
 # De Anza Simulator: progress
 
-Last updated 2026-12-15. Spec: `DE-ANZA-SIMULATOR.md`. Phase 4 details: `docs/phase-4-realism.md`. Phase 3: `docs/visual-quality.md`.
+Last updated 2026-12-22. Spec: `DE-ANZA-SIMULATOR.md`. Phase 4 details: `docs/phase-4-realism.md`. Phase 3: `docs/visual-quality.md`.
+
+## Phase 6 checklist (started 2026-12-22, branch `phase-6-production`)
+Statuses: Completed · Partially completed · Blocked · Not started. Details: `docs/phase-6-report.md`.
+Baseline at 479c349: typecheck, lint and build clean; 103 unit tests in 13 files (one physics test times out at 5 s only when all files run in parallel on this laptop; it passes alone); JavaScript 5,225.63 kB, 1,927.06 kB gzip, one chunk.
+
+| # | Task | Status | Notes |
+|---|---|---|---|
+| 1 | Confirmed bugs | Completed | Schedule import: 9 problems reproduced and fixed (whole-file validation, one atomic save). Mobile notice: reproduced over Directions/Share/Save, plus the Find My Class button over the sheet; fixed |
+| 2 | Performance and loading | Completed | 3D map start-up JS 1,927 → 248 kB gzip; flat map 12.6 kB; Rapier as a streamed .wasm after the map. Terrain LOD, frozen static matrices: walking 70.7 → 50.7 ms on the HD 620 |
+| 3 | Mobile and tablet | Completed | Bottom sheets (peek/half/full) for the place card and Find My Class, side panel on short landscape, 44 px targets, keyboard-aware results; tilt, double-tap, pinch hand-off, walking pinch. Emulated devices only |
+| 4 | Architectural landmarks | In progress | Kit parts and `npm run models:check` validator committed (f73e2ae); Campus Center model from the 2018 photo is next |
+| 5 | Environmental realism | Not started | |
+| 6 | Map design system | Not started | |
+| 7 | Classroom navigation | Not started | |
+| 8 | Find My Class and calendar | Not started | |
+| 9 | Offline and PWA | Not started | |
+| 10 | QA and release docs | Not started | |
 
 ## Phase 5 checklist (started 2026-12-17)
 Statuses: Completed · Partially completed · Blocked · Not started · Not verified. Details: `docs/phase-5-report.md`.

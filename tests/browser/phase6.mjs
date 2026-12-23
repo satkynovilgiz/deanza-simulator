@@ -1,0 +1,168 @@
+// Phase 6 browser regressions. npm run build && npm run preview, then npm run test:phase6 [-- section ...]
+// Sections run in order; pass names to run only some, e.g. `npm run test:phase6 -- notice`.
+// Emulated phones and tablets in desktop Chrome: real touch dispatch, not a physical device.
+import { chromium } from 'playwright-core'; import { mkdirSync } from 'node:fs';
+const BASE = process.env.URL ?? 'http://localhost:4173/', OUT = 'test-results/p6'; mkdirSync(OUT, { recursive: true });
+const only = process.argv.slice(2); let fails = 0, passes = 0;
+const ok = (n, c, x = '') => { console.log(c ? 'PASS' : 'FAIL', n, x); if (c) passes++; else fails++; };
+const GPU = ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'], NOGL = ['--disable-gpu', '--disable-3d-apis', '--disable-software-rasterizer'];
+const browsers = {}; const browser = async (k) => (browsers[k] ??= await chromium.launch({ channel: 'chrome', headless: true, args: k === 'nogl' ? NOGL : GPU }));
+const PHONE = { isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
+async function open(path, o = {}, kind = 'gpu') {
+  const c = await (await browser(kind)).newContext({ viewport: { width: 1280, height: 720 }, permissions: ['clipboard-read', 'clipboard-write'], ...o }), p = await c.newPage(); p.errs = [];
+  p.on('console', (m) => m.type() === 'error' && p.errs.push(m.text().slice(0, 300))); p.on('pageerror', (e) => p.errs.push(e.message));
+  await p.goto(BASE + path); await p.waitForFunction(() => window.__sim || window.__flat, null, { timeout: 120000 }); return p;
+}
+/** what a tap at the centre of `sel` would hit: 'ok', or the id/class of the element in the way */
+const hit = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(sel); if (!e) return 'missing'; const r = e.getBoundingClientRect(); if (!r.width) return 'hidden';
+  if (r.bottom > innerHeight || r.right > innerWidth || r.top < 0 || r.left < 0) return `off screen ${r.left | 0},${r.top | 0}`; const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  return t === e || e.contains(t) ? 'ok' : `blocked by ${t?.id || t?.className || t?.tagName}`; }, sel);
+const overflow = (p) => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth);
+const sections = {
+  /** touch gestures on the map and in walking, dispatched as real touch events */
+  async touch() {
+    const p = await open('?test=1', { viewport: { width: 390, height: 844 }, ...PHONE }), rest = () => p.waitForFunction(() => __sim.idle && !__sim.orbit.flying, null, { timeout: 30000 }), cur = () => p.evaluate(() => ({ ...__sim.orbit.cur }));
+    const cdp = await p.context().newCDPSession(p), T = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+    const glide = async (from, to, n = 10, keep = true) => { await T('touchStart', from); for (let i = 1; i <= n; i++) { await T('touchMove', from.map(([x, y], j) => [x + ((to[j][0] - x) * i) / n, y + ((to[j][1] - y) * i) / n])); await p.waitForTimeout(16); } if (!keep) return; await T('touchEnd', []); };
+    const screen = (name) => p.evaluate((name) => { const s = __sim, q = s.nav.places.find((x) => x.name === name), v = s.cam.position.clone().set(q.at[0], q.b.top, -q.at[1]).project(s.cam); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]; }, name);
+    await rest(); await p.tap('#c-home'); await rest();
+    let a = await cur(); await glide([[150, 420], [240, 420]], [[150, 300], [240, 300]]); await rest(); let c = await cur();
+    ok('two fingers sliding up together tilt the map', Math.abs(c.tilt - a.tilt) > 0.08 && Math.abs(c.az - a.az) < 0.02 && Math.abs(c.dist / a.dist - 1) < 0.05, `tilt ${a.tilt.toFixed(2)}→${c.tilt.toFixed(2)} az ${(c.az - a.az).toFixed(3)} dist ×${(c.dist / a.dist).toFixed(2)}`);
+    a = c; await glide([[150, 450], [240, 450]], [[100, 450], [290, 450]]); await rest(); c = await cur(); ok('spreading two fingers zooms in without tilting', c.dist < a.dist * 0.8 && Math.abs(c.tilt - a.tilt) < 0.02, `dist ${a.dist.toFixed(0)}→${c.dist.toFixed(0)} tilt ${(c.tilt - a.tilt).toFixed(3)}`);
+    // one finger lifts from a pinch and the other keeps panning, with no jump
+    a = await cur(); await glide([[150, 450], [240, 450]], [[130, 450], [260, 450]], 6, false); await T('touchMove', [[130, 450]]); const mid = await cur();
+    for (let i = 1; i <= 8; i++) { await T('touchMove', [[130 + i * 12, 450 + i * 8]]); await p.waitForTimeout(16); } await T('touchEnd', []); await rest(); c = await cur();
+    ok('after a pinch the remaining finger pans on', Math.hypot(c.x - mid.x, c.z - mid.z) > 5 && !(await p.isVisible('#place')), `${Math.hypot(c.x - mid.x, c.z - mid.z).toFixed(1)} m`);
+    // a drag across a building does not select it; a cancelled touch neither selects nor flings
+    await p.tap('#c-home'); await rest(); let [x, y] = await screen('Library'); await glide([[x, y]], [[x + 60, y + 40]]); await rest(); ok('dragging across a building does not select it', !(await p.isVisible('#place')));
+    a = await cur(); await T('touchStart', [[x, y]]); await T('touchMove', [[x + 3, y + 2]]); await T('touchCancel', []); await p.waitForTimeout(300); c = await cur(); ok('a cancelled touch neither selects nor moves the map', !(await p.isVisible('#place')) && Math.hypot(c.x - a.x, c.z - a.z) < 1);
+    // double-tap focuses the building under the finger
+    await p.tap('#c-home'); await rest(); [x, y] = await screen('Campus Center'); a = await cur(); await p.touchscreen.tap(x, y); await p.waitForTimeout(90); await p.touchscreen.tap(x, y); await p.waitForTimeout(500); await rest(); c = await cur();
+    ok('double-tap focuses the building', (await p.textContent('#place h2')) === 'Campus Center' && c.dist < a.dist * 0.7, `dist ${a.dist.toFixed(0)}→${c.dist.toFixed(0)}`);
+    ok('the page itself never scrolls', (await p.evaluate(() => [scrollX, scrollY, document.documentElement.scrollTop, document.body.scrollTop].every((v) => v === 0))));
+    // switching to walking while the camera is still flying, and while a finger is down
+    await p.tap('#place .x'); await p.evaluate(() => __sim.orbit.flyTo({ x: 200, z: 100, dist: 600 })); await p.evaluate(() => __sim.walk()); ok('walking during a camera flight starts cleanly', await p.waitForFunction(() => __sim.mode === 'play', null, { timeout: 30000 }).then(() => true, () => false));
+    await p.keyboard.press('KeyM'); await p.waitForFunction(() => __sim.mode === 'map', null, { timeout: 30000 }); await rest();
+    await T('touchStart', [[200, 400]]); await T('touchMove', [[220, 420]]); await p.evaluate(() => __sim.walk()); await T('touchMove', [[260, 460]]); await T('touchEnd', []);
+    ok('walking with a finger still on the map starts cleanly', await p.waitForFunction(() => __sim.mode === 'play', null, { timeout: 30000 }).then(() => true, () => false)); await p.waitForTimeout(600);
+    // walking: the stick moves the player, one finger turns, two fingers pinch the camera distance
+    const pad = await p.evaluate(() => { const r = document.querySelector('#pad').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width / 2]; }), p0 = await p.evaluate(() => __sim.player.travelled);
+    await T('touchStart', [[pad[0], pad[1]]]); await T('touchMove', [[pad[0], pad[1] - pad[2] * 0.8]]); await p.waitForTimeout(1500); await T('touchEnd', []);
+    ok('the touch stick walks', (await p.evaluate(() => __sim.player.travelled)) - p0 > 0.8, `${((await p.evaluate(() => __sim.player.travelled)) - p0).toFixed(2)} m`);
+    const y0 = await p.evaluate(() => __sim.input.yaw); await glide([[250, 300]], [[330, 300]]); ok('one finger turns the walking camera', Math.abs((await p.evaluate(() => __sim.input.yaw)) - y0) > 0.2);
+    const z0 = await p.evaluate(() => __sim.input.zoom), y1 = await p.evaluate(() => __sim.input.yaw); await glide([[220, 300], [300, 300]], [[180, 300], [340, 300]]);
+    ok('two fingers pinch the walking camera nearer or farther without turning it', (await p.evaluate(() => __sim.input.zoom)) < z0 - 0.3 && Math.abs((await p.evaluate(() => __sim.input.yaw)) - y1) < 0.05, `zoom ${z0.toFixed(2)}→${(await p.evaluate(() => __sim.input.zoom)).toFixed(2)}`);
+    await p.evaluate(() => window.dispatchEvent(new Event('blur'))); await T('touchStart', [[pad[0], pad[1]]]); await T('touchMove', [[pad[0], pad[1] - pad[2] * 0.8]]); const t1 = await p.evaluate(() => __sim.player.travelled); await p.waitForTimeout(800); await T('touchEnd', []);
+    ok('the stick still works after the window loses focus', (await p.evaluate(() => __sim.player.travelled)) - t1 > 0.4);
+    ok('touch: no errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
+  },
+  /** the phone place card is a bottom sheet with three heights; short landscape screens and desktops keep the side panel */
+  async sheet() {
+    const rest = (p) => p.waitForFunction(() => __sim.idle && !__sim.orbit.flying, null, { timeout: 30000 });
+    const sel = async (p, q = 'library') => { await p.evaluate((q) => __sim.ui.choose(__sim.nav.search(q)[0].place), q); await p.waitForSelector('#place:not([hidden])'); await p.waitForTimeout(350); await rest(p); };
+    const st = (p) => p.evaluate(() => ({ s: document.querySelector('#place').dataset.sheet ?? null, h: Math.round(document.querySelector('#place').getBoundingClientRect().height), top: Math.round(document.querySelector('#place').getBoundingClientRect().top) }));
+    /** the selected building's roof centre on screen, and whether it is above the sheet */
+    const seen = (p) => p.evaluate(() => { const s = __sim, b = s.ui.selected.b, c = b.outline.reduce((a, o) => [a[0] + o[0] / b.outline.length, a[1] + o[1] / b.outline.length], [0, 0]), v = s.cam.position.clone().set(c[0], b.top, -c[1]).project(s.cam); const y = ((1 - v.y) / 2) * innerHeight, x = ((v.x + 1) / 2) * innerWidth, top = document.querySelector('#place').getBoundingClientRect().top; return { x: Math.round(x), y: Math.round(y), clear: y < top - 8 && y > 60 && x > 0 && x < innerWidth }; });
+    const p = await open('?test=1', { viewport: { width: 390, height: 844 }, ...PHONE }); await rest(p); await sel(p);
+    let a = await st(p); ok('phone: the card opens as a half-height sheet', a.s === 'half' && Math.abs(a.h - 844 * 0.46) < 30, JSON.stringify(a));
+    let v = await seen(p); ok('phone: the selected building is in view above the sheet', v.clear, JSON.stringify(v));
+    const ctl = await p.evaluate(() => Math.round(document.querySelector('#controls').getBoundingClientRect().bottom)); ok('phone: map controls sit above the sheet', ctl <= a.top, `${ctl} vs ${a.top}`);
+    ok('phone: the handle is labelled and reachable', (await p.getAttribute('#place .sheet-handle', 'aria-label')) === 'Show all details' && (await hit(p, '#place .sheet-handle')) === 'ok', await hit(p, '#place .sheet-handle'));
+    await p.locator('#place .sheet-handle').tap(); await p.waitForTimeout(350); a = await st(p); ok('phone: tapping the handle expands the sheet', a.s === 'full' && a.h > 844 * 0.8, JSON.stringify(a));
+    const cdp = await p.context().newCDPSession(p), T = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+    const scrolled = await p.evaluate(() => { const c = document.querySelector('#place'); return c.scrollHeight > c.clientHeight; });
+    if (scrolled) { await T('touchStart', [[195, 700]]); for (let i = 1; i <= 8; i++) { await T('touchMove', [[195, 700 - i * 30]]); await p.waitForTimeout(16); } await T('touchEnd', []); await p.waitForTimeout(300); ok('phone: the expanded sheet scrolls with a finger', (await p.evaluate(() => document.querySelector('#place').scrollTop)) > 20 && (await st(p)).s === 'full'); }
+    await p.focus('#place .sheet-handle'); await p.keyboard.press('ArrowDown'); await p.waitForTimeout(350); ok('phone: ArrowDown on the handle steps the sheet down', (await st(p)).s === 'half');
+    a = await st(p); const hy = a.top + 12; await T('touchStart', [[195, hy]]); for (let i = 1; i <= 10; i++) { await T('touchMove', [[195, hy + i * 26]]); await p.waitForTimeout(16); } await T('touchEnd', []); await p.waitForTimeout(400);
+    a = await st(p); ok('phone: dragging the handle down collapses to the title and actions', a.s === 'peek' && a.h < 260, JSON.stringify(a)); await rest(p);
+    ok('phone: Directions still reachable when collapsed', (await hit(p, '#place .acts .primary')) === 'ok', await hit(p, '#place .acts .primary'));
+    const small = await p.evaluate(() => [...document.querySelectorAll('#place button, #chips .chip, #controls button')].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 43.5).map((b) => `${b.className || b.id || b.textContent}:${b.getBoundingClientRect().height | 0}`));
+    ok('phone: touch targets are at least 44 px tall', !small.length, small.join(' '));
+    ok('phone: no sideways scrolling', (await overflow(p)) <= 0); await p.screenshot({ path: `${OUT}/sheet-390x844-peek.png` });
+    // rotate to landscape and back
+    await p.setViewportSize({ width: 844, height: 390 }); await p.waitForTimeout(500); a = await st(p); ok('rotated to landscape: the sheet becomes the side panel', a.s === null && (await p.evaluate(() => document.querySelector('#place').getBoundingClientRect().right)) < 844 * 0.6, JSON.stringify(a));
+    await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(500); a = await st(p); ok('rotated back: the sheet returns', a.s !== null && (await overflow(p)) <= 0, JSON.stringify(a));
+    await p.locator('#place .x').tap(); await p.waitForTimeout(200); ok('closing the card frees the controls', (await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--sheet-h').trim())) === '0px');
+    ok('phone: no errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
+    // short phone opens at the title and actions; tiny landscape gets a side panel
+    const q = await open('?test=1', { viewport: { width: 375, height: 667 }, ...PHONE }); await rest(q); await sel(q, 'forum'); a = await st(q); v = await seen(q);
+    ok('375×667: opens collapsed with the building in view', a.s === 'peek' && v.clear, JSON.stringify({ a, v })); await q.screenshot({ path: `${OUT}/sheet-375x667.png` });
+    await q.setViewportSize({ width: 320, height: 568 }); await sel(q, 'library'); await q.locator('#place .sheet-handle').tap(); await q.waitForTimeout(300); await q.locator('#place .sheet-handle').tap(); await q.waitForTimeout(400);
+    const cq = await q.context().newCDPSession(q), TQ = (type, pts) => cq.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) }), can = await q.evaluate(() => { const c = document.querySelector('#place'); return c.scrollHeight - c.clientHeight; });
+    await TQ('touchStart', [[160, 500]]); for (let i = 1; i <= 8; i++) { await TQ('touchMove', [[160, 500 - i * 30]]); await q.waitForTimeout(16); } await TQ('touchEnd', []); await q.waitForTimeout(400);
+    ok('320×568: the expanded sheet scrolls with a finger and stays expanded', can > 0 && (await q.evaluate(() => document.querySelector('#place').scrollTop)) > 20 && (await st(q)).s === 'full', `overflow ${can}px`); await q.context().close();
+    const r = await open('?test=1', { viewport: { width: 568, height: 320 }, ...PHONE }); await rest(r); await sel(r, 'forum'); const box = await r.evaluate(() => { const b = document.querySelector('#place').getBoundingClientRect(); return { l: b.left | 0, r: b.right | 0, b: b.bottom | 0 }; });
+    v = await seen(r); ok('568×320 landscape: the card is a side panel and the building is beside it', !(await st(r)).s && box.r < 568 * 0.62 && box.b <= 320 && v.x > box.r, JSON.stringify({ box, v })); await r.screenshot({ path: `${OUT}/sheet-568x320.png` }); await r.context().close();
+    const d = await open('?test=1', { viewport: { width: 1280, height: 720 } }); await rest(d); await sel(d); v = await seen(d);
+    ok('desktop: no sheet, and the building is right of the panel', !(await st(d)).s && v.x > (await d.evaluate(() => document.querySelector('#place').getBoundingClientRect().right)), JSON.stringify(v)); await d.context().close();
+  },
+  /** scene upkeep: frozen scenery never moves, the terrain uses its coarse level far away, and repeated switching does not leak GPU resources */
+  async static() {
+    const p = await open('?test=1'); await p.waitForFunction(() => !!__sim.ph, null, { timeout: 60000 });
+    const snap = () => p.evaluate(() => __sim.frozen.map((g) => { let h = 0; g.traverse((o) => { for (const e of o.matrixWorld.elements) h = (h * 31 + Math.round(e * 1000)) | 0; }); return h; }).join());
+    const mem = () => p.evaluate(() => ({ geo: __sim.r.info.memory.geometries, tex: __sim.r.info.memory.textures }));
+    const a = await snap(), m0 = await mem();
+    const lod = () => p.evaluate(() => { const g = __sim.root.children.find((c) => c.children[0]?.isLOD); let near = 0, far = 0; g?.children.forEach((l) => (l.getCurrentLevel() ? far++ : near++)); return { near, far }; });
+    const marks = [];
+    for (let i = 0; i < 5; i++) {
+      for (const q of ['low', 'high', 'ultra', 'medium']) await p.evaluate((q) => __sim.setQuality(q), q);
+      for (const w of ['rain', 'fog', 'clear']) { await p.evaluate((w) => __sim.setWeather(w), w); await p.waitForTimeout(150); }
+      for (const h of [7, 20, 14]) { await p.evaluate((h) => __sim.setClock(h), h); await p.waitForTimeout(150); }
+      await p.evaluate(() => { __sim.player.place(15.4, -14.4, 0); __sim.walk(); }); await p.waitForFunction(() => __sim.mode === 'play', null, { timeout: 30000 }); if (!i) { await p.waitForTimeout(600); const l = await lod(); ok('walking: near terrain chunks are detailed, distant ones coarse', l.near > 0 && l.far > 0, JSON.stringify(l)); }
+      await p.keyboard.down('KeyW'); await p.waitForTimeout(1200); await p.keyboard.up('KeyW'); await p.keyboard.press('KeyM'); await p.waitForFunction(() => __sim.mode === 'map', null, { timeout: 30000 }); await p.waitForTimeout(400);
+      marks.push(await mem());
+    }
+    ok('frozen scenery has not moved after quality, weather, light and walk switches', (await snap()) === a);
+    // geometry is uploaded the first time it is drawn (terrain levels, near detail), so counts rise at first; a leak keeps rising
+    // a leaked geometry is one still on the GPU but no longer in the scene, so the GPU count can never pass the scene's own count
+    const inScene = await p.evaluate(() => { const g = new Set(); __sim.root.traverse((o) => { if (o.geometry) g.add(o.geometry); }); return g.size; }), last = marks.at(-1);
+    ok('no GPU geometry or texture leaks over repeated switching', last.geo <= inScene && last.tex <= marks[1].tex && last.geo - marks[1].geo < 10, `start ${JSON.stringify(m0)}, rounds ${marks.map((m) => `${m.geo}/${m.tex}`).join(' ')}, geometries in the scene ${inScene}`);
+    ok('no errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
+  },
+  /** what each start-up path downloads: the flat map never fetches the 3D code, and the 3D map is usable before walking physics arrives */
+  async loading() {
+    const files = (p) => { const l = []; p.on('requestfinished', async (r) => { const u = r.url(); if (/\.(js|wasm)(\?|$)/.test(u)) { const z = (await r.sizes().catch(() => null))?.responseBodySize ?? 0; l.push({ u: u.replace(/.*\/assets\//, ''), z }); } }); return l; };
+    for (const [n, path, kind] of [['flat map (no WebGL)', '?test=1', 'nogl'], ['forced 2D', '?test=1&2d', 'gpu']]) {
+      const c = await (await browser(kind)).newContext({ viewport: { width: 390, height: 844 }, ...PHONE }), p = await c.newPage(), l = files(p); await p.goto(BASE + path); await p.waitForFunction(() => window.__flat, null, { timeout: 60000 }); await p.waitForTimeout(1500);
+      ok(`${n}: no Three.js, app or physics code is downloaded`, !l.some((x) => /^(three|main|rapier|GLTFLoader)-/.test(x.u)), l.map((x) => x.u).join(' ')); await c.close();
+    }
+    const c = await (await browser('gpu')).newContext({ viewport: { width: 1280, height: 720 } }), p = await c.newPage(), l = files(p), t0 = Date.now(); await p.goto(BASE + '?test=1');
+    await p.waitForFunction(() => window.__sim, null, { timeout: 120000 }); const tMap = Date.now() - t0, early = await p.evaluate(() => !!__sim.ph);
+    await p.fill('#q', 'library'); await p.keyboard.press('Enter'); await p.click('#place .acts .primary'); ok('3D: directions work whether or not physics has arrived', /min walk/.test(await p.textContent('#place .route')), `physics ready at map start: ${early}`);
+    await p.waitForFunction(() => !!__sim.ph, null, { timeout: 60000 }); const tPh = Date.now() - t0; ok('3D: walking physics loads after the map', l.some((x) => /^rapier_wasm3d_bg-.*\.wasm$/.test(x.u)), `map ${tMap} ms, physics ${tPh} ms`);
+    ok('3D: physics is fetched as a .wasm file, not inlined', !l.some((x) => x.u.startsWith('rapier-') && x.z > 400000), l.filter((x) => /rapier/.test(x.u)).map((x) => `${x.u} ${x.z}`).join(' '));
+    await p.click('#walkhere'); ok('3D: Walk here works once physics is in', await p.waitForFunction(() => __sim.mode === 'play', null, { timeout: 30000 }).then(() => true, () => false)); await c.close();
+    // walking requested before physics has arrived: the request waits, says so, then goes
+    const c2 = await (await browser('gpu')).newContext({ viewport: { width: 1280, height: 720 } }), q = await c2.newPage(); let release; const gate = new Promise((f) => (release = f));
+    await q.route('**/*.wasm', async (r) => { await gate; await r.continue(); }); await q.goto(BASE + '?test=1'); await q.waitForFunction(() => window.__sim, null, { timeout: 120000 });
+    await q.evaluate(() => __sim.walk()); ok('walking before physics says it is loading', /Loading walking/.test(await q.textContent('#hint')) && (await q.evaluate(() => __sim.mode)) === 'map');
+    release(); ok('…and starts by itself when physics arrives', await q.waitForFunction(() => __sim.mode === 'enter' || __sim.mode === 'play', null, { timeout: 30000 }).then(() => true, () => false)); await c2.close();
+  },
+  /** the fallback notice and other status lines must never take taps meant for the search box or the place card */
+  async notice() {
+    const modes = [['3D with a notice', '?test=1&place=nowhere-hall', 'gpu'], ['forced 2D', '?test=1&2d', 'gpu'], ['no WebGL', '?test=1', 'nogl']];
+    const sizes = [['phone 390×844', { width: 390, height: 844 }], ['landscape 844×390', { width: 844, height: 390 }], ['narrow 320×568', { width: 320, height: 568 }]];
+    for (const [mode, path, kind] of modes) for (const [size, viewport] of sizes) {
+      const n = `${mode}, ${size}:`, p = await open(path, { viewport, ...PHONE }, kind), flat = await p.evaluate(() => !!window.__flat);
+      if (!flat) await p.waitForFunction(() => document.querySelector('#hint').classList.contains('on'), null, { timeout: 5000 }).catch(() => {});
+      const hintOn = await p.evaluate(() => document.querySelector('#hint').classList.contains('on')); ok(`${n} a notice is showing while the test acts`, hintOn);
+      ok(`${n} the notice ignores taps`, (await p.evaluate(() => getComputedStyle(document.querySelector('#hint')).pointerEvents)) === 'none');
+      ok(`${n} the notice is announced`, (await p.getAttribute('#hint', 'role')) === 'status');
+      ok(`${n} search is reachable at once`, (await hit(p, '#q')) === 'ok', await hit(p, '#q'));
+      await p.locator('#q').tap(); await p.keyboard.type('forum'); await p.waitForSelector('#results li', { timeout: 3000 }); ok(`${n} the first result is reachable`, (await hit(p, '#results li button')) === 'ok', await hit(p, '#results li button'));
+      await p.locator('#results li button').first().tap(); await p.waitForSelector('#place:not([hidden]) h2');
+      for (const [what, sel] of [['Directions', '#place .acts .primary'], ['Share', '#share'], ['Save', '#place .save'], ['Close', '#place .x']]) ok(`${n} ${what} is reachable right after selecting`, (await hit(p, sel)) === 'ok', await hit(p, sel));
+      await p.locator('#place .acts .primary').tap(); ok(`${n} Directions works`, await p.waitForFunction(() => /min walk/.test(document.querySelector('#place .route')?.textContent ?? ''), null, { timeout: 5000 }).then(() => true, () => false));
+      await p.locator('#place .save').tap(); ok(`${n} Save works`, (await p.getAttribute('#place .save', 'aria-pressed')) === 'true'); await p.locator('#place .save').tap();
+      await p.locator('#share').tap({ timeout: 3000 }).then(() => ok(`${n} Share can be tapped`, true), (e) => ok(`${n} Share can be tapped`, false, e.message.split('\n')[0]));
+      await p.locator('#place .x').tap(); await p.waitForTimeout(100);
+      const cleared = await p.evaluate(() => (window.__flat ? window.__flat.map.route === null : document.querySelector('#guide').hidden) && document.querySelector('#place').hidden);
+      ok(`${n} Close hides the card and cancels the route`, cleared); ok(`${n} no sideways scrolling`, (await overflow(p)) <= 0, `${await overflow(p)} px`);
+      ok(`${n} no errors`, !p.errs.length, p.errs.join(' | ')); await p.screenshot({ path: `${OUT}/notice-${mode.replace(/\W+/g, '-')}-${viewport.width}x${viewport.height}.png` }); await p.context().close();
+    }
+  },
+};
+try { for (const [k, f] of Object.entries(sections)) if (!only.length || only.includes(k)) { console.log(`— ${k}`); await f(); } }
+catch (e) { fails++; console.log('FAIL', e.message.slice(0, 600)); }
+finally { for (const b of Object.values(browsers)) await b.close(); }
+console.log(`${passes} passed, ${fails} failed`); process.exit(fails ? 1 : 0);

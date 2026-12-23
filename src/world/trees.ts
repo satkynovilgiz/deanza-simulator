@@ -199,13 +199,15 @@ export class Forest {
 
   /** Re-sorts trees into full meshes and billboards when the view has changed enough; true when shadows need a redraw.
    *  `map` keeps every tree as a billboard whatever the camera faces, because the aerial view turns freely. */
+  private tmp?: { fr: THREE.Frustum; pm: THREE.Matrix4; s: THREE.Sphere; M: THREE.Matrix4; Q: THREE.Quaternion; I: THREE.Quaternion; Y: THREE.Vector3; P: THREE.Vector3; S: THREE.Vector3; col: THREE.Color; E: THREE.Euler };
   update(cam: THREE.Camera, p: THREE.Vector3, force = false, map = false) {
     const f = cam.getWorldDirection(this.f), step = map ? (this.nearDist ? 12 : 1e6) : 2;
     if (!force && this.lm === map && this.ln === this.nearDist && this.lp.distanceToSquared(p) < step * step && (map || this.lf.dot(f) > 0.985)) return false;
     this.lp.copy(p); this.lf.copy(f); this.lm = map; this.ln = this.nearDist;
-    const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-    const s = new THREE.Sphere(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), I = new THREE.Quaternion(), Y = V(0, 1, 0), P = V(0, 0, 0), S = V(1, 1, 1), col = new THREE.Color();
-    const cnt = this.arch.map(() => 0), wc = this.arch.map(() => 0), mc = this.arch.map(() => 0), info = this.far.geometry.getAttribute('info') as THREE.InstancedBufferAttribute, ns = [0, 0], E = new THREE.Euler(0, 0, 0, 'YXZ'); let nf = 0;
+    // scratch objects are kept on the instance: this runs every 2 m of walking and on every map pan step
+    const k = (this.tmp ??= { fr: new THREE.Frustum(), pm: new THREE.Matrix4(), s: new THREE.Sphere(), M: new THREE.Matrix4(), Q: new THREE.Quaternion(), I: new THREE.Quaternion(), Y: V(0, 1, 0), P: V(0, 0, 0), S: V(1, 1, 1), col: new THREE.Color(), E: new THREE.Euler(0, 0, 0, 'YXZ') });
+    const fr = k.fr.setFromProjectionMatrix(k.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)), { s, M, Q, I, Y, P, S, col } = k; I.identity();
+    const cnt = this.arch.map(() => 0), wc = this.arch.map(() => 0), mc = this.arch.map(() => 0), info = this.far.geometry.getAttribute('info') as THREE.InstancedBufferAttribute, ns = [0, 0], E = k.E; let nf = 0;
     // crowns are not perfect circles and trunks are not plumb: a stable stretch and a lean of up to two degrees per tree
     const place = (t: Forest['items'][0], A: Arch) => M.compose(P.set(t.x, t.y, t.z), Q.setFromEuler(E.set(t.g * 0.035, t.q, (t.t - 1) * 0.25)), S.set((t.r / A.R) * (1 + 0.1 * t.g), t.h / A.H, (t.r / A.R) * (1 - 0.1 * t.g)));
     const midDist = this.nearDist * 2.3;

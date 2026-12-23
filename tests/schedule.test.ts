@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Navigator } from '../src/nav';
 import { buildingFromCode, locate, type RoomRecord } from '../src/rooms';
-import { clock12, fit, legs, minutes, nextClass, Schedule, validate, walkMinutes, whenText } from '../src/schedule';
+import { classKey, clock12, fit, legs, LIMITS, minutes, nextClass, normalize, Schedule, validate, walkMinutes, whenText } from '../src/schedule';
+import { importSummary } from '../src/ui/classes';
 import { parseManifest } from '../src/world/data';
 
 class Mem { m = new Map<string, string>(); getItem(k: string) { return this.m.get(k) ?? null; } setItem(k: string, v: string) { this.m.set(k, v); } }
@@ -38,10 +39,77 @@ describe('schedule', () => {
 describe('schedule files', () => {
   it('exports and imports without duplicates or broken entries', () => {
     const a = new Schedule(new Mem()); a.put(PHYS); a.put(LAB); const text = a.exportText(); expect(text).not.toMatch(/"id"/);
-    const b = new Schedule(new Mem()); expect(b.importText(text)).toEqual({ added: 2, skipped: 0 }); expect(b.items.map((x) => x.course)).toEqual(['PHYS 4B', 'PHYS 4B Lab']);
-    expect(b.importText(text)).toEqual({ added: 0, skipped: 2 });
-    expect(b.importText(JSON.stringify({ format: 'deanza-schedule', version: 1, classes: [{ course: '', days: [1], start: '9:00' }, { course: 'X', room: 'L74', days: [9, 2], start: '09:00' }] }))).toEqual({ added: 1, skipped: 1 });
+    const b = new Schedule(new Mem()); expect(b.importText(text)).toEqual({ added: 2, duplicates: 0, invalid: 0, saved: true, problems: [] }); expect(b.items.map((x) => x.course)).toEqual(['PHYS 4B', 'PHYS 4B Lab']);
+    expect(b.importText(text)).toEqual({ added: 0, duplicates: 2, invalid: 0, saved: true, problems: [] });
+    expect(b.importText(JSON.stringify({ format: 'deanza-schedule', version: 1, classes: [{ course: '', days: [1], start: '9:00' }, { course: 'X', room: 'L74', days: [9, 2], start: '09:00' }] }))).toMatchObject({ added: 1, duplicates: 0, invalid: 1 });
     expect(() => b.importText('nope')).toThrow(/not a schedule/); expect(() => b.importText('{"classes": []}')).toThrow(/not a schedule/);
+  });
+});
+
+const file = (classes: unknown, extra: object = {}) => JSON.stringify({ format: 'deanza-schedule', version: 1, ...extra, classes });
+const BASE = { course: 'PHYS 4B', room: 'S35', days: [1, 3], start: '17:30', end: '18:45' };
+class Counting extends Mem { writes = 0; override setItem(k: string, v: string) { this.writes++; super.setItem(k, v); } }
+
+describe('schedule import validation (Phase 6 regressions)', () => {
+  it('treats reordered, repeated and padded values as the same class', () => {
+    for (const v of [{ days: [3, 1] }, { days: [1, 3, 3, 1] }, { course: '  PHYS   4B ', room: ' s35 ' }, { room: 'S-35' }, { room: 's 35' }, { start: '17:30 ', end: ' 18:45' }, { notes: 'different notes' }]) {
+      const s = new Schedule(new Mem()); s.put(BASE); const r = s.importText(file([{ ...BASE, ...v }]));
+      expect(r, JSON.stringify(v)).toMatchObject({ added: 0, duplicates: 1 }); expect(s.items).toHaveLength(1);
+    }
+  });
+  it('keeps the notes already saved when an import differs only in notes', () => {
+    const s = new Schedule(new Mem()); s.put({ ...BASE, notes: 'mine' }); s.importText(file([{ ...BASE, notes: 'theirs' }])); expect(s.items[0].notes).toBe('mine');
+  });
+  it('sees the same class in a different building as a different class', () => {
+    const s = new Schedule(new Mem()); s.put({ ...BASE, room: '', building: 'library' });
+    expect(s.importText(file([{ ...BASE, room: '', building: 'planetarium' }]))).toMatchObject({ added: 1, duplicates: 0 }); expect(s.items.map((x) => x.building)).toEqual(['library', 'planetarium']);
+    expect(classKey({ ...BASE, building: 'a' })).not.toBe(classKey({ ...BASE, building: 'b' }));
+  });
+  it('drops duplicates repeated inside one file', () => {
+    const s = new Schedule(new Mem()); expect(s.importText(file([BASE, { ...BASE, days: [3, 1] }, BASE]))).toMatchObject({ added: 1, duplicates: 2 });
+  });
+  it('normalises what it stores: sorted unique days, padded times, upper-case rooms, single spaces', () => {
+    const s = new Schedule(new Mem()); s.importText(file([{ course: ' MATH  1A ', room: ' s 43 ', days: [5, 1, 1, 3], start: '9:05', end: '9:55 ' }]));
+    expect(s.items[0]).toMatchObject({ course: 'MATH 1A', room: 'S 43', days: [1, 3, 5], start: '09:05', end: '09:55' });
+  });
+  it('counts null, missing, mistyped and invalid entries without throwing', () => {
+    const s = new Schedule(new Mem()), r = s.importText(file([null, undefined, 7, 'PHYS', [], {}, { ...BASE, course: '' }, { ...BASE, course: { a: 1 } }, { ...BASE, days: 'Mon' }, { ...BASE, start: '25:00' }, { ...BASE, start: '5:30 PM' },
+      { ...BASE, end: '17:00' }, { ...BASE, days: [7, 9, -1] }, { ...BASE, course: 42 }, BASE]));
+    expect(r).toMatchObject({ added: 1, duplicates: 0, invalid: 14, saved: true }); expect(r.problems).toHaveLength(5); expect(r.problems[0]).toMatch(/^Class 1: /);
+    expect(s.items.map((x) => x.course)).toEqual(['PHYS 4B']);
+    expect(normalize({ ...BASE, course: { a: 1 } }).problems).toContain('The course is not text.');
+  });
+  it('rejects whole files that are corrupt, foreign, from another version or too large, and changes nothing', () => {
+    const mem = new Counting(), s = new Schedule(mem); s.put(BASE); const before = JSON.stringify(s.items), w = mem.writes;
+    const bad: [string, RegExp][] = [['', /empty/], ['{not json', /could not be read/], ['null', /not a schedule/], ['"deanza"', /not a schedule/], ['[]', /not a schedule/], ['{"format":"other","classes":[]}', /not a schedule/],
+      [JSON.stringify({ format: 'deanza-schedule', classes: {} }), /not a schedule/], [file([BASE], { version: 99 }), /version 99/], [file([BASE], { version: '1' }), /version 1/],
+      [file(Array.from({ length: LIMITS.fileClasses + 1 }, (_, i) => ({ ...BASE, course: `C${i}` }))), /up to 100/], ['x'.repeat(LIMITS.fileBytes + 1), /too large/]];
+    for (const [text, msg] of bad) expect(() => s.importText(text), text.slice(0, 40)).toThrow(msg);
+    expect(JSON.stringify(s.items)).toBe(before); expect(mem.writes).toBe(w);
+  });
+  it('applies a mixed file in one write, so a bad entry never leaves a partial update', () => {
+    const mem = new Counting(), s = new Schedule(mem), w = mem.writes;
+    s.importText(file([BASE, null, { ...BASE, course: 'MATH 1A' }, { course: { x: 1 } }])); expect(mem.writes - w).toBe(1); expect(s.items).toHaveLength(2);
+  });
+  it('refuses an import that would pass the schedule limit, without adding any of it', () => {
+    const s = new Schedule(new Mem()); for (let k = 0; k < 2; k++) s.importText(file(Array.from({ length: 100 }, (_, i) => ({ ...BASE, course: `C${k}-${i}` }))));
+    expect(s.items).toHaveLength(LIMITS.total); expect(() => s.importText(file([{ ...BASE, course: 'One more' }]))).toThrow(/limit of 200/); expect(s.items).toHaveLength(LIMITS.total);
+    expect(() => s.put({ ...BASE, course: 'One more' })).toThrow(/up to 200/);
+  });
+  it('keeps imported classes for this visit and says so when storage is full or blocked', () => {
+    const full = { getItem: () => null, setItem: () => { throw new DOMException('full', 'QuotaExceededError'); } }, s = new Schedule(full), r = s.importText(file([BASE]));
+    expect(r).toMatchObject({ added: 1, saved: false }); expect(s.items).toHaveLength(1); expect(s.persisted).toBe(false); expect(importSummary(r)).toMatch(/only until you close this page/);
+    const none = new Schedule(null); expect(none.importText(file([BASE])).saved).toBe(false);
+    const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => {} }; expect(() => new Schedule(broken)).not.toThrow();
+  });
+  it('loads stored classes as saved and only drops broken records', () => {
+    const mem = new Mem(); mem.setItem('deanza.schedule.v1', JSON.stringify([{ id: 'a', ...BASE, start: '5:30' }, { id: 'b', course: 7, days: [1], start: '9:00' }, null, 'x']));
+    const s = new Schedule(mem); expect(s.items).toEqual([{ id: 'a', ...BASE, start: '5:30' }]);
+    expect(s.importText(file([{ ...BASE, start: '05:30' }])).duplicates).toBe(1); // compared after normalising
+  });
+  it('summarises the result in plain words', () => {
+    expect(importSummary({ added: 2, duplicates: 1, invalid: 1, saved: true, problems: ['Class 3: Enter a start time.'] })).toBe('2 classes added. 1 class was already in your schedule. 1 entry could not be read (Class 3: Enter a start time.).');
+    expect(importSummary({ added: 1, duplicates: 0, invalid: 0, saved: true, problems: [] })).toBe('1 class added.');
   });
 });
 

@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { centroid, type Building } from './data';
 import { landmarkOverride, LazyModels, MODEL_VERSION, type LandmarkOverride } from './landmarks';
 import type { Mat } from './mesher';
@@ -21,7 +20,7 @@ export class LandmarkModels {
       this.list.push({ o, at: new THREE.Vector3(c[0], b.floor, -c[1]), procedural: procedural.children.filter((x) => x.userData.group === b.id), model: null, lod: 'procedural' });
     }
     this.lazy = new LazyModels(async (url) => {
-      const g = await new GLTFLoader().loadAsync(base + url), root = g.scene.children[0];
+      const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js'), g = await new GLTFLoader().loadAsync(base + url), root = g.scene.children[0];
       const v = (root?.userData as { version?: number } | undefined)?.version; if (!root || v !== MODEL_VERSION) throw new Error(`model version ${v ?? 'missing'}, expected ${MODEL_VERSION}`);
       if (!root.getObjectByName('LOD0') || !root.getObjectByName('LOD1')) throw new Error('model has no LOD0/LOD1');
       root.traverse((x) => {

@@ -19,7 +19,7 @@ import { DevView } from './ui/dev';
 import { Explorer } from './ui/explorer';
 import { STOPS, TourState, type TourEvent } from './ui/tour';
 import { infoFor } from './places';
-import { startFlat } from './ui/flat';
+import { fail, FLAT_NOTICE, fetchOk, flat, hasWebGL2, SPAWN } from './start';
 import { CampusMap } from './ui/map';
 import { CampusBuilder } from './world/buildings';
 import { loadSurroundings } from './world/context';
@@ -52,21 +52,19 @@ try { const v = JSON.parse(localStorage.getItem(SKEY) ?? '{}') as Record<string,
 if (!(S.quality in Q)) S.quality = 'medium'; if (!(S.time in TIME_NAMES)) S.time = 'afternoon';
 const save = () => { try { localStorage.setItem(SKEY, JSON.stringify(S)); } catch { /* private mode */ } };
 
-/** Where the character first stands: south-west corner of the Campus Center, in the shade at the edge of the main quad, facing the Library steps. */
-const SPAWN = { x: 15.4, z: -14.4, heading: Math.atan2(-17.6 - 15.4, -4.5 + 14.4) };
+/* SPAWN, where the character first stands (south-west corner of the Campus Center, facing the Library steps), lives in start.ts */
 /** Opening view: the whole campus from the south-west, with the valley behind it. */
 const OVERVIEW: Pose = { x: 40, z: 105, dist: 1000, az: 0.5, tilt: 0.86 };
 const TIME_KEYS = Object.keys(TIME_NAMES) as TimeKey[];
 type Mode = 'map' | 'enter' | 'play' | 'leave';
 class NoWebGL extends Error {}
 
-async function fetchOk(u: string) { const r = await fetch(BASE + u).catch(() => null); if (!r || !r.ok) throw new Error(`Could not load ${u}`); return r; }
 async function bitmap(u: string) { const b = await createImageBitmap(await (await fetchOk(u)).blob(), { colorSpaceConversion: 'none' }), c = document.createElement('canvas'); c.width = b.width; c.height = b.height; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0); return { c, d: g.getImageData(0, 0, b.width, b.height) }; }
 
 async function boot() {
   const bar = $<HTMLElement>('#bar i'), txt = $('#loadtext'); let done = 0; const total = 8 + TEX_FILES.length, tick = () => { done++; bar.style.width = `${Math.min(100, (done / total) * 100)}%`; };
   const canvas = $<HTMLCanvasElement>('#view'); let r: THREE.WebGLRenderer;
-  try { if (params.has('2d')) throw new Error('2D map requested'); r = new THREE.WebGLRenderer({ canvas, antialias: Q[S.quality].aa, powerPreference: 'high-performance' }); } catch { throw new NoWebGL(); }
+  try { if (params.has('2d')) throw new Error('2D map requested'); if (!hasWebGL2()) throw new Error('no WebGL 2'); r = new THREE.WebGLRenderer({ canvas, antialias: Q[S.quality].aa, powerPreference: 'high-performance' }); } catch { throw new NoWebGL(); }
   let q: (typeof Q)[Quality] = Q[S.quality]; const AA = q.aa, DENS = q.dens; r.setPixelRatio(Math.min(devicePixelRatio, q.dpr)); /* reading each shader's log on first use blocks until the driver finishes it (up to a second when walking starts); development builds still check */ r.debug.checkShaderErrors = import.meta.env.DEV; r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; r.info.autoReset = false;
   const aniso = Math.min(8, r.capabilities.getMaxAnisotropy()), seen = <T>(x: T) => { tick(); return x; };
   const [raw, hb, s1, s2, tex] = await Promise.all([fetchOk('world/campus.json').then((x) => x.json()).then(seen), fetchOk('world/height.bin').then((x) => x.arrayBuffer()).then(seen), bitmap('world/surf1.webp').then(seen), bitmap('world/surf2.webp').then(seen), loadTextures(BASE, aniso, tick)]);
@@ -84,7 +82,10 @@ async function boot() {
   const rain = new Rain(S.quality === 'high' || S.quality === 'ultra' ? 4200 : 2600); scene.add(rain.mesh);
   const forest = new Forest(m, ter, tex, r, q.dens); forest.farMat.uniforms.sd.value = sky.dir; SUN.value = sky.dir; scene.add(forest.group); if (ctx) { scene.add(ctx.group); forest.addSurroundings(ctx.trees); }
   const nav = new Navigator(m), under = new Undergrowth(ter, tex, (x, z) => !!nav.buildingAt(x, -z), q.under); scene.add(under.group);
-  const ph = await Physics.create(ter, b.colliders), player = new Player(ph, inCampus, (x, z) => ter.at(x, z)); tick(); if (!player.place(SPAWN.x, SPAWN.z, SPAWN.heading)) throw new Error('Spawn point is blocked; the campus data needs checking.'); player.grounded = true;
+  // walking physics arrives after the map is usable: the player stands on the terrain until then and is placed properly once it loads
+  let ph: Physics | null = null; const player = new Player(null, inCampus, (x, z) => ter.at(x, z)); player.teleport(SPAWN.x, ter.at(SPAWN.x, SPAWN.z) + 0.03, SPAWN.z, SPAWN.heading);
+  const physics = Physics.create(ter, b.colliders).then((p) => { ph = p; player.attach(p); if (mode === 'map' && !player.place(SPAWN.x, SPAWN.z, SPAWN.heading)) console.error('Spawn point is blocked; the campus data needs checking.'); player.grounded = true; return p; });
+  physics.catch((e: unknown) => console.error('Walking could not load', e));
   const av = new Avatar(loadLook()), bikeM = new Bicycle(), rider = new THREE.Group(); rider.rotation.order = 'YXZ'; rider.add(av.root, bikeM.root); bikeM.root.visible = false; scene.add(rider);
   const blobC = document.createElement('canvas'); blobC.width = blobC.height = 64; const bg = blobC.getContext('2d')!, gr = bg.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(0.5, 'rgba(0,0,0,.26)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); bg.fillStyle = gr; bg.fillRect(0, 0, 64, 64);
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(blobC), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); scene.add(blob);
@@ -113,7 +114,7 @@ async function boot() {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); ribbon.geometry.dispose(); ribbon.geometry = g; ribbonMat.depthTest = !map; ribbonMat.opacity = map ? 1 : 0.62; wake();
   };
   const clear = () => { route = null; dest = null; ribbon.visible = pin.visible = false; mini.route = null; mini.dest = null; $('#guide').hidden = true; wake(); };
-  const clearLine = pavedLine(ph, ter);
+  const clearLine = pavedLine(() => ph, ter);
   const go = (p: Place, ns: boolean, from?: P2) => {
     const to = nav.approach(p), f: P2 = from ?? [player.pos.x, -player.pos.z], x0 = nav.route(f, to, ns), x = x0 && nav.straighten(x0, clearLine); dest = p; noSteps = ns; mini.dest = to; pin.position.set(to[0], surfaceY(...to) + 2.6, -to[1]); pin.visible = true; wake();
     if (!x) { route = null; mini.route = null; ribbon.visible = false; $('#guide').hidden = true; return ns ? 'No mapped route avoids steps. The destination marker is still shown.' : 'No connected path is mapped to this place. The destination marker is still shown.'; }
@@ -141,24 +142,27 @@ async function boot() {
   /** a viewpoint from which the building is least hidden by trees and other buildings; see map3d/viewpoint.ts */
   const crowns: Crown[] = forest.items.map((t) => crownOf(t, t.a < 2)), viewCache = new ViewCache(), solids: Solid[] = m.buildings.map((x) => ({ id: x.id, outline: x.outline, floor: x.floor, top: Math.max(x.top, x.ridge ?? 0) }));
   const viewOf = (p: Place, full = false) => {
-    const b = p.b!, phone = innerWidth <= 720 && !full, a = nav.approach(p), c = centroid(b.outline);
+    const b = p.b!, inset = full ? { left: 0, bottom: 0 } : ui.panelInset(), a = nav.approach(p), c = centroid(b.outline);
     return viewCache.best({ b: { id: b.id, outline: b.outline, floor: b.floor, top: Math.max(b.top, b.ridge ?? 0) }, others: solids, crowns, ground: ter.at(c[0], -c[1]), az: orbit.cur.az, fov: orbit.fov,
-      aspect: full ? innerWidth / (innerHeight * 0.8) : phone ? innerWidth / (innerHeight * 0.54) : Math.max(0.6, (innerWidth - 380) / innerHeight), entrance: { dx: a[0] - c[0], dz: -(a[1] - c[1]), sure: nav.verified(p) } });
+      aspect: full ? innerWidth / (innerHeight * 0.8) : Math.max(0.6, (innerWidth - inset.left) / Math.max(innerHeight * 0.3, innerHeight - inset.bottom)), entrance: { dx: a[0] - c[0], dz: -(a[1] - c[1]), sure: nav.verified(p) } });
   };
   /** shifts a view so its subject sits in the part of the window the panel leaves free: the right on a desktop, the top on a phone */
   const clearOfPanel = (v: Pose): Pose => {
-    const perPx = (2 * v.dist * Math.tan((orbit.fov * Math.PI) / 360)) / innerHeight, phone = innerWidth <= 720, right = phone ? 0 : -177 * perPx, up = phone ? (-0.2 * innerHeight * perPx) / Math.max(0.5, Math.cos(v.tilt)) : 0;
+    // shift the target so the building sits in the middle of the map area the open card leaves: beside a side panel, above a phone sheet
+    const perPx = (2 * v.dist * Math.tan((orbit.fov * Math.PI) / 360)) / innerHeight, inset = ui.panelInset(), right = (-inset.left / 2) * perPx, up = ((-inset.bottom / 2) * perPx) / Math.max(0.5, Math.cos(v.tilt));
     return { ...v, x: v.x + Math.cos(v.az) * right + Math.sin(v.az) * up, z: v.z + Math.sin(v.az) * right - Math.cos(v.az) * up };
   };
   const frameBox = (pts: P2[], least: number, k: number, tilt: number) => { const xs = pts.map((v) => v[0]), ys = pts.map((v) => v[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); orbit.flyTo(clearOfPanel({ x: (x0 + x1) / 2, z: -(y0 + y1) / 2, dist: Math.max(least, Math.hypot(x1 - x0, y1 - y0) * k), az: orbit.cur.az, tilt })); };
   /** true when some part of the building's roof is inside the part of the window the panel leaves free */
-  const onScreen = (x: { outline: P2[]; top: number }) => { const lx = innerWidth > 720 ? 380 / innerWidth * 2 - 1 : -1, v = new THREE.Vector3(); return x.outline.some((o) => { v.set(o[0], x.top, -o[1]).project(cam); return v.z < 1 && v.x > lx && v.x < 0.98 && Math.abs(v.y) < 0.95; }); };
+  const onScreen = (x: { outline: P2[]; top: number }) => { const inset = ui.panelInset(), lx = (inset.left / innerWidth) * 2 - 1, by = 1 - (inset.bottom / innerHeight) * 2, v = new THREE.Vector3(); return x.outline.some((o) => { v.set(o[0], x.top, -o[1]).project(cam); return v.z < 1 && v.x > lx && v.x < 0.98 && v.y > Math.max(-0.95, -by) && v.y < 0.95; }); };
   /** typing never moves the map; once it pauses, matches that are all out of view are brought into view */
   const reveal = (ids: string[]) => { if (mode !== 'map' || tour.on || ids.join() !== [...matches].join()) return; const bs = ids.map((i) => byId.get(i)!); if (!bs.some(onScreen)) frameBox(bs.flatMap((x) => x.outline), 200, 1.7, Math.min(0.75, orbit.cur.tilt || 0.75)); };
   const shareUrl = (p: Place | null) => { const u = new URL(location.href); u.hash = ''; if (p) u.searchParams.set('place', nav.slugOf(p)); else u.searchParams.delete('place'); return u.pathname + u.search; };
   const ui: Explorer = new Explorer(nav, {
     select: (p, fly) => { pickFx.set(p?.b ? [p.b] : []); hoverFx.set([]); history.replaceState(null, '', shareUrl(p)); if (p && fly) frameSelection(true); wake(); },
-    matches: (ids, frame) => { matches = new Set(ids); if (matchFx.set(ids.map((i) => byId.get(i)!))) redraw(); clearTimeout(revealT); if (frame && ids.length) frameBox(ids.flatMap((i) => byId.get(i)!.outline), 260, 1.7, 0.75); else if (ids.length) revealT = window.setTimeout(() => reveal(ids), 450); }, hover: (id) => setHover(id), clearRoute: clear, walk: (p) => walk(p), from: 'your walking position',
+    matches: (ids, frame) => { matches = new Set(ids); if (matchFx.set(ids.map((i) => byId.get(i)!))) redraw(); clearTimeout(revealT); if (frame && ids.length) frameBox(ids.flatMap((i) => byId.get(i)!.outline), 260, 1.7, 0.75); else if (ids.length) revealT = window.setTimeout(() => reveal(ids), 450); }, hover: (id) => setHover(id), clearRoute: clear,
+    // the phone sheet settled: if it now covers the selected building, bring the building back into the open part of the map
+    sheet: (_px, st) => { const b = ui?.selected?.b; if (mode === 'map' && b && st !== 'full' && !tour.on && !onScreen(b)) frameSelection(true); }, walk: (p) => walk(p), from: 'your walking position',
     directions: (p, ns) => {
       const e = go(p, ns); if (e) return e; const x = route!; frameBox(x.pts, 190, 1.9, 0.7); return { metres: x.length, steps: x.steps, stepFreeKnown: x.stepFreeKnown };
     },
@@ -209,8 +213,10 @@ async function boot() {
   const roadDist = (e: number, n: number) => { let d = 1e9; for (const [a, c] of arterials) { const dx = c[0] - a[0], dy = c[1] - a[1], t = Math.max(0, Math.min(1, ((e - a[0]) * dx + (n - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(a[0] + dx * t - e, a[1] + dy * t - n)); } return d; };
   /** where the map was before walking, restored on return unless the walk went far from where it started */
   let mapBefore: { pose: Pose; at: P2 } | null = null;
+  let walkWait = false;
   const walk = (p: Place | null) => {
-    if (mode !== 'map') return; snd.start(); snd.rain(S.weather === 'rain' ? 1 : 0); mapBefore = { pose: { ...orbit.cur }, at: [0, 0] };
+    if (mode !== 'map') return;
+    if (!ph) { if (walkWait) return; walkWait = true; hint('Loading walking…', 30); physics.then(() => { $('#hint').classList.remove('on'); walk(p); }, () => hint('Walking could not load. Check the connection and reload.', 6)).finally(() => (walkWait = false)); return; } snd.start(); snd.rain(S.weather === 'rain' ? 1 : 0); mapBefore = { pose: { ...orbit.cur }, at: [0, 0] };
     if (p) {
       const a = nav.approach(p); let ok = false; if (player.bike) { player.dismount(); bikeM.root.visible = !!player.bike; }
       for (const R of [0, 1, 2, 3.5, 5, 7]) for (let i = 0; i < (R ? 10 : 1) && !ok; i++) { const x = a[0] + Math.cos(i * 0.628) * R, z = -a[1] + Math.sin(i * 0.628) * R; ok = !nav.buildingAt(x, -z) && player.place(x, z, Math.atan2(p.at[0] - x, -p.at[1] - z)); }
@@ -262,7 +268,7 @@ async function boot() {
   menu.addEventListener('keydown', (e) => { const i = timeItems.indexOf(document.activeElement as HTMLButtonElement); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); timeItems[(i + (e.key === 'ArrowDown' ? 1 : timeItems.length - 1)) % timeItems.length].focus(); } else if (e.key === 'Escape') { e.stopPropagation(); close(); tb.focus(); } });
   document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target as Node) && e.target !== tb && !tb.contains(e.target as Node)) close(); });
   document.querySelectorAll('dialog').forEach((d) => { d.addEventListener('close', () => { ready(); wake(); if (mode === 'play') canvas.focus(); }); d.querySelector<HTMLButtonElement>('.close')?.addEventListener('click', () => d.close()); });
-  for (const el of form.elements as unknown as Iterable<HTMLInputElement | HTMLSelectElement>) { const k = el.name as keyof typeof S; if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = S[k] as boolean; else el.value = String(S[k]); el.addEventListener('input', () => { (S as unknown as Record<string, unknown>)[k] = el instanceof HTMLInputElement ? (el.type === 'checkbox' ? el.checked : +el.value) : el.value; save(); if (k === 'time') setTime(S.time); if (k === 'clock' || (k === 'realSun' && S.lightMode === 'clock')) setClock(); if (k === 'weather') { sky.setWeather(S.weather); snd.rain(S.weather === 'rain' ? 1 : 0); } if (k === 'quality') setQuality(S.quality); if (k === 'minimap') $('#mini').hidden = !S.minimap; snd.apply(); }); }
+  for (const el of form.elements as unknown as Iterable<HTMLInputElement | HTMLSelectElement>) { const k = el.name as keyof typeof S; if (!k || !(k in S)) continue; /* the clock's <output> and buttons are form elements too: writing S[''] into it showed "undefined" */ if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = S[k] as boolean; else el.value = String(S[k]); el.addEventListener('input', () => { (S as unknown as Record<string, unknown>)[k] = el instanceof HTMLInputElement ? (el.type === 'checkbox' ? el.checked : +el.value) : el.value; save(); if (k === 'time') setTime(S.time); if (k === 'clock' || (k === 'realSun' && S.lightMode === 'clock')) setClock(); if (k === 'weather') { sky.setWeather(S.weather); snd.rain(S.weather === 'rain' ? 1 : 0); } if (k === 'quality') setQuality(S.quality); if (k === 'minimap') $('#mini').hidden = !S.minimap; snd.apply(); }); }
   form.addEventListener('submit', (e) => e.preventDefault());
   av.onStep = () => { const s = ter.surface(player.pos.x, player.pos.z), inB = nav.buildingAt(player.pos.x, -player.pos.z); snd.step(!inB && s.grass > 0.5 ? 'grass' : !inB && s.bed > 0.5 ? 'bed' : 'hard', Math.hypot(player.vel.x, player.vel.z)); };
   const resize = () => { const W = innerWidth, H = innerHeight; r.setSize(W, H, false); cam.aspect = W / H; orbit.resize(W, H); cam.updateProjectionMatrix(); dirty = true; wake(); }; window.addEventListener('resize', resize); resize();
@@ -274,7 +280,7 @@ async function boot() {
   const follow = (dt: number, snap = false) => {
     const y = input.yaw, pi = input.pitch, ride = !!player.bike, dir = T1.set(Math.sin(y) * Math.cos(pi), -Math.sin(pi), Math.cos(y) * Math.cos(pi)); head.copy(pos); head.y += ride ? 1.5 : 1.48;
     if (first) { const f = T2.set(Math.sin(player.heading), 0, Math.cos(player.heading)); camP.copy(pos).addScaledVector(f, ride ? 0.2 : 0.1); camP.y += ride ? 1.62 : 1.64; tgt.copy(camP).add(dir); return; }
-    const right = T2.set(-Math.cos(y), 0, Math.sin(y)), sh = ph.cameraCast(head, right, 0.42), o = T3.copy(head).addScaledVector(right, sh * 0.9), want = input.zoom * (ride ? 1.25 : 1), back = dir.negate(), hit = Math.max(0.35, ph.cameraCast(o, back, want)); dist = snap ? hit : hit < dist ? Math.max(hit, dist - dt * 30) : dist + (hit - dist) * (1 - Math.exp(-dt * 5)); if (hit < dist) dist = hit; camP.copy(o).addScaledVector(back, dist); camP.y = Math.max(camP.y, ter.at(camP.x, camP.z) + 0.25); tgt.copy(o).addScaledVector(back, -4); av.root.visible = dist > 0.7;
+    const right = T2.set(-Math.cos(y), 0, Math.sin(y)), sh = ph ? ph.cameraCast(head, right, 0.42) : 0.42, o = T3.copy(head).addScaledVector(right, sh * 0.9), want = input.zoom * (ride ? 1.25 : 1), back = dir.negate(), hit = Math.max(0.35, ph ? ph.cameraCast(o, back, want) : want); dist = snap ? hit : hit < dist ? Math.max(hit, dist - dt * 30) : dist + (hit - dist) * (1 - Math.exp(-dt * 5)); if (hit < dist) dist = hit; camP.copy(o).addScaledVector(back, dist); camP.y = Math.max(camP.y, ter.at(camP.x, camP.z) + 0.25); tgt.copy(o).addScaledVector(back, -4); av.root.visible = dist > 0.7;
   };
   /** Between the two cameras: cross the ground first, then come down, so the view arrives from above rather than through a wall. */
   // Flights between the air and the ground follow one curve through a waypoint chosen so the camera stays out of tree crowns, buildings and the ground.
@@ -287,7 +293,7 @@ async function boot() {
     let best = c[0].w, bestHits = Infinity; const prev = new THREE.Vector3();
     for (const { w } of c.sort((x, y) => x.cost - y.cost)) {
       let hits = 0; bez(a, w, z, 0.3, prev);
-      for (let k = 1; k <= 42 && hits < bestHits; k++) { const u = 0.3 + (0.7 * k) / 42; bez(a, w, z, u, bq); if (crown(bq) || (u < 0.97 && bq.y < ter.at(bq.x, bq.z) + 0.8) || (k % 2 === 0 && ph.blocked(prev, bq))) hits++; if (k % 2 === 0) prev.copy(bq); }
+      for (let k = 1; k <= 42 && hits < bestHits; k++) { const u = 0.3 + (0.7 * k) / 42; bez(a, w, z, u, bq); if (crown(bq) || (u < 0.97 && bq.y < ter.at(bq.x, bq.z) + 0.8) || (k % 2 === 0 && !!ph?.blocked(prev, bq))) hits++; if (k % 2 === 0) prev.copy(bq); }
       if (hits < bestHits) { bestHits = hits; best = w; } if (!hits) break;
     }
     way.copy(best);
@@ -313,7 +319,7 @@ async function boot() {
     // character
     acc = Math.min(acc + (modal() || mode !== 'play' ? 0 : dt), STEP * 6); let land = 0; while (acc >= STEP) { player.step(input.enabled ? input.intent() : { ...IDLE, yaw: input.yaw }); land = Math.max(land, player.landing); acc -= STEP; } const a = acc / STEP;
     pos.lerpVectors(player.prev, player.pos, a); const dh = Math.atan2(Math.sin(player.heading - player.prevHeading), Math.cos(player.heading - player.prevHeading)), bk = player.bike; rider.position.copy(pos); rider.rotation.set(0, player.prevHeading + dh * a, bk ? -bk.lean : 0); gesture = Math.max(0, gesture - dt);
-    if (bk) { const f = T1.set(Math.sin(player.heading), 0, Math.cos(player.heading)), A = ph.ground(pos.x + f.x * 0.55, pos.y + 0.9, pos.z + f.z * 0.55, 2), B = ph.ground(pos.x - f.x * 0.5, pos.y + 0.9, pos.z - f.z * 0.5, 2); if (A !== null && B !== null && Math.abs(A - B) < 0.6) rider.rotation.x = -Math.atan2(A - B, 1.05); bikeM.pose(bk.roll, bk.crank, bk.steer); if (bk.speed > 1 && !input.enabled) bk.speed *= 0.98; }
+    if (bk) { const f = T1.set(Math.sin(player.heading), 0, Math.cos(player.heading)), A = ph?.ground(pos.x + f.x * 0.55, pos.y + 0.9, pos.z + f.z * 0.55, 2) ?? null, B = ph?.ground(pos.x - f.x * 0.5, pos.y + 0.9, pos.z - f.z * 0.5, 2) ?? null; if (A !== null && B !== null && Math.abs(A - B) < 0.6) rider.rotation.x = -Math.atan2(A - B, 1.05); bikeM.pose(bk.roll, bk.crank, bk.steer); if (bk.speed > 1 && !input.enabled) bk.speed *= 0.98; }
     const sp = Math.hypot(player.vel.x, player.vel.z); if (!modal() && mode !== 'map') av.update(dt, { speed: bk ? 0 : sp, turn: player.turn, grounded: player.grounded, vy: player.vel.y, landing: land, gesture, riding: bk ? { crank: bk.crank, lean: bk.lean, steer: bk.steer, coast: bk.coast } : null });
     if (bk && mode === 'play' && performance.now() - input.lastInput > 1200) { const e = Math.atan2(Math.sin(player.heading - input.yaw), Math.cos(player.heading - input.yaw)); input.yaw += e * (1 - Math.exp(-dt * 1.6)); }
     // camera
@@ -328,7 +334,7 @@ async function boot() {
       }
     }
     if (dbg) { cam.position.copy(dbg.p); cam.lookAt(dbg.t); reach = dbg.p.y > 40 ? dbg.p.distanceTo(dbg.t) : 0; lens(reach > 0, reach, reach > 0 ? orbit.fov : fovWalk()); }
-    { const gy = player.grounded ? pos.y : ph.ground(pos.x, pos.y + 0.3, pos.z, 4); blob.visible = av.root.visible && gy !== null; if (gy !== null) { const h = Math.max(0, pos.y - gy); blob.position.set(pos.x, gy + 0.015, pos.z); blob.rotation.y = player.heading; blob.scale.set(0.62, 1, bk ? 1.7 : 0.72); blob.material.opacity = Math.max(0, 1 - h * 1.2); } }
+    { const gy = player.grounded ? pos.y : ph ? ph.ground(pos.x, pos.y + 0.3, pos.z, 4) : null; blob.visible = av.root.visible && gy !== null; if (gy !== null) { const h = Math.max(0, pos.y - gy); blob.position.set(pos.x, gy + 0.015, pos.z); blob.rotation.y = player.heading; blob.scale.set(0.62, 1, bk ? 1.7 : 0.72); blob.material.opacity = Math.max(0, 1 - h * 1.2); } }
     cam.updateMatrixWorld(); sky.mesh.position.copy(cam.position); if (!onMap) sky.mat.uniforms.t.value = time * 0.00035;
     // detail follows the character when walking and the centre of the map when flying
     const wide = dbg ? reach > 0 : mode !== 'play', fp = dbg ? (wide ? dbg.t : dbg.p) : mode === 'map' ? FP.set(orbit.cur.x, ter.at(orbit.cur.x, orbit.cur.z), orbit.cur.z) : pos; forest.nearDist = !wide || reach < 170 ? q.near : 0; if (forest.update(cam, fp, dirty, wide)) dirty = true;
@@ -362,16 +368,19 @@ async function boot() {
       if (route && dest) { const g = progress(route, [pos.x, -pos.z]); $('#gturn').textContent = g.turn; $('#gdist').textContent = `${Math.round(g.remaining)} m`; const e = pin.position; if (Math.hypot(e.x - pos.x, e.z - pos.z) < 3.2) { hint(nav.verified(dest) ? `You have arrived at the ${dest.name}.` : `You have reached the mapped path nearest ${dest.name}.`, 5); clear(); } else if (g.off > 7) { off += 0.15; if (off > 1) { off = 0; const x = go(dest, noSteps); if (x) hint(x); } } else { off = 0; mini.route = { ...route, pts: g.rest }; drawRoute(g.rest); } } }
     else if (mode === 'map') dev.text(r, cam, pos, player.heading, forest.nearCount, hover ?? 'none');
   };
+  // static scenery: work out each local matrix once instead of on every frame (measured: about 0.9 ms of CPU per frame for 1,100 objects).
+  // These groups never move after loading (checked by tests/browser/phase6.mjs "static"); animated parts move in shaders or instance buffers.
+  const frozen = [groundNear, groundFar, lots, fields, bmesh, props.group, furn.bicycles, forest.group, under.group, ...(ctx ? [ctx.group] : [])];
+  for (const o of frozen) { o.traverse((x) => { x.updateMatrix(); x.matrixAutoUpdate = false; }); o.updateMatrixWorld(true); }
+  // the scene itself never moves; left automatic it marks every object's world matrix stale each frame (measured 1.0 ms → 0.25 ms per update)
+  scene.updateMatrix(); scene.matrixAutoUpdate = false;
   bar.style.width = '100%'; cam.position.copy(orbit.pos); cam.quaternion.copy(orbit.quat); lens(true, 1000, orbit.fov); cam.updateMatrixWorld(); forest.update(cam, new THREE.Vector3(), true, true); await r.compileAsync(scene, cam); setMode('map'); $('#modes').hidden = false; requestAnimationFrame(frame);
   // ?place=campus-center is the share link; #Library links from before still open
   let linked: Place | null = null; const asked = params.get('place');
   if (asked) { linked = nav.bySlug(asked); if (!linked) setTimeout(() => hint(`That link names a place we don't have (“${asked.slice(0, 40)}”). Showing the whole campus.`, 6), 900); }
   else try { if (location.hash.length > 1) linked = nav.search(decodeURIComponent(location.hash.slice(1)))[0]?.place ?? null; } catch { /* malformed link */ }
   setTimeout(() => { $('#load').classList.add('gone'); setTimeout(() => ($('#load').hidden = true), 750); if (linked) ui.choose(linked); else if (!ui.selected) orbit.flyTo(overview()); }, 60);
-  if (params.has('test')) Object.assign(window, { __sim: { player, nav, cam, m, ph, ter, b, r, dev, hl: { hover: hoverFx, pick: pickFx, match: matchFx }, models, park, furn, rain, classes, root: scene, setQuality, setWeather: (w: typeof S.weather) => { S.weather = w; sky.setWeather(w); }, setClock: (h: number, today = false) => { S.clock = h; S.realSun = today; setClock(); }, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get jetOn() { return jetOn; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, tour, startTour, viewOf: (n: string) => { const p = nav.search(n)[0]?.place; return p?.b ? viewOf(p) : null; }, viewCache, crowns, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
+  if (params.has('test')) Object.assign(window, { __sim: { get ph() { return ph; }, physics, frozen, player, nav, cam, m, ter, b, r, dev, hl: { hover: hoverFx, pick: pickFx, match: matchFx }, models, park, furn, rain, classes, root: scene, setQuality, setWeather: (w: typeof S.weather) => { S.weather = w; sky.setWeather(w); }, setClock: (h: number, today = false) => { S.clock = h; S.realSun = today; setClock(); }, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get jetOn() { return jetOn; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, tour, startTour, viewOf: (n: string) => { const p = nav.search(n)[0]?.place; return p?.b ? viewOf(p) : null; }, viewCache, crowns, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
 }
 
-async function flat(notice: string) { const m = parseManifest(await (await fetchOk('world/campus.json')).json()), f = startFlat(m, { e: SPAWN.x, n: -SPAWN.z }, notice); if (params.has('test')) Object.assign(window, { __flat: f }); }
-const fail = (e: unknown) => { console.error(e); $('#loadtext').textContent = e instanceof Error ? e.message : 'The campus could not be loaded.'; $('#bar').hidden = true; $('#retry').hidden = false; };
-$('#retry').onclick = () => location.reload(); $('#useflat').onclick = () => void flat('Flat map. Reload to try 3D again.').catch(fail);
-boot().catch((e: unknown) => { if (e instanceof NoWebGL) return flat(params.has('2d') ? 'Flat map.' : 'This browser cannot draw the 3D map, so here is the flat one. Search and routes work the same.').catch(fail); fail(e); $('#useflat').hidden = false; });
+boot().catch((e: unknown) => { if (e instanceof NoWebGL) return flat(params.has('2d') ? 'Flat map.' : FLAT_NOTICE).catch(fail); fail(e); $('#useflat').hidden = false; });

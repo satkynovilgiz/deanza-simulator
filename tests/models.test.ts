@@ -43,3 +43,29 @@ describe('procedural fallback for a landmark with a model', () => {
     expect(b.colliders).toEqual(a.colliders);
   });
 });
+
+describe('model validation (tools/landmarks/checks.ts)', async () => {
+  const { checkModel } = await import('../tools/landmarks/checks');
+  const fresh = async () => (await load('public/models/library.glb')).children[0];
+  const fails = (r: ReturnType<typeof checkModel>) => r.issues.filter((i) => i.level === 'error').map((i) => i.check);
+  it('passes the exported Library model', async () => { const r = checkModel(await fresh(), lib, { version: MODEL_VERSION }); expect(fails(r)).toEqual([]); expect(r.stats.duplicates).toBe(0); expect(r.stats.flipped).toBe(0); });
+  // each broken copy must be caught by the check named for it
+  const cases: [string, string, (r: THREE.Object3D) => void][] = [
+    ['a missing LOD1', 'structure', (r) => r.remove(r.getObjectByName('LOD1')!)],
+    ['an old export version', 'structure', (r) => { r.userData.version = MODEL_VERSION - 1; }],
+    ['a model placed 3 m off its footprint', 'alignment', (r) => { r.position.x += 3; }],
+    ['a model at the wrong floor height', 'alignment', (r) => { r.position.y += 0.5; }],
+    ['a model exported at twice the scale', 'dimensions', (r) => r.getObjectByName('LOD0')!.scale.setScalar(2)],
+    ['a model exported lying on its side', 'orientation', (r) => { r.getObjectByName('LOD0')!.rotation.x = Math.PI / 2; }],
+    ['a model turned on its footprint', 'orientation', (r) => { r.getObjectByName('LOD0')!.rotation.y = Math.PI / 2; }],
+    ['a model floating 3 m above the floor', 'ground', (r) => { r.getObjectByName('LOD0')!.position.y = 3; }],
+    ['a model sunk 4 m into the ground', 'ground', (r) => { r.getObjectByName('LOD0')!.position.y = -4; }],
+    ['an unknown material', 'materials', (r) => { (r.getObjectByName('LOD0')!.children[0] as THREE.Mesh).material = new THREE.MeshStandardMaterial({ name: 'brick' }); }],
+    ['a texture with no image', 'materials', (r) => { const me = r.getObjectByName('LOD0')!.children[0] as THREE.Mesh; me.material = new THREE.MeshStandardMaterial({ name: 'stucco', map: new THREE.Texture() }); }],
+    ['a duplicated mesh (z-fighting)', 'surfaces', (r) => { const l = r.getObjectByName('LOD0')!; for (const c of l.children.slice()) l.add(c.clone()); }],
+    ['faces wound inside out', 'surfaces', (r) => r.getObjectByName('LOD0')!.traverse((x) => { const g = (x as THREE.Mesh).geometry; if (!g) return; const ix = g.index!; for (let i = 0; i < ix.count; i += 3) { const t = ix.getX(i); ix.setX(i, ix.getX(i + 1)); ix.setX(i + 1, t); } })],
+    ['collision boxes larger than the building', 'colliders', (r) => r.getObjectByName('collision')!.scale.set(1.4, 1, 1.4)],
+    ['collision covering only part of the building', 'colliders', (r) => r.getObjectByName('collision')!.scale.set(0.5, 1, 0.5)],
+  ];
+  for (const [what, check, breakIt] of cases) it(`catches ${what}`, async () => { const r = await fresh(); breakIt(r); expect(fails(checkModel(r, lib, { version: MODEL_VERSION }))).toContain(check); });
+});

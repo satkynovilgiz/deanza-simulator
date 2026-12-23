@@ -1,4 +1,10 @@
-import RAPIER from '@dimforge/rapier3d-compat';
+import type RAPIER_NS from '@dimforge/rapier3d-compat';
+type RAPIER = typeof RAPIER_NS;
+/** Rapier (about 4.3 MB minified, mostly its WebAssembly inlined as base64) is fetched on first use, not with the map */
+let RAPIER: RAPIER;
+let loading: Promise<RAPIER> | null = null;
+/** starts the download without waiting for it; safe to call many times */
+export const loadRapier = () => (loading ??= import('@dimforge/rapier3d-compat').then(async (m) => { await m.default.init(); return (RAPIER = m.default); }));
 import * as THREE from 'three';
 import type { Collider } from '../world/buildings';
 
@@ -9,10 +15,10 @@ const G_WORLD = 0x0001, G_BODY = 0x0002;
 const groups = (m: number, f: number) => (m << 16) | f;
 
 export class Physics {
-  world!: RAPIER.World; body!: RAPIER.RigidBody; capsule!: RAPIER.Collider; kcc!: RAPIER.KinematicCharacterController; private ball!: RAPIER.Ball; private probe!: RAPIER.Capsule;
+  world!: RAPIER_NS.World; body!: RAPIER_NS.RigidBody; capsule!: RAPIER_NS.Collider; kcc!: RAPIER_NS.KinematicCharacterController; private ball!: RAPIER_NS.Ball; private probe!: RAPIER_NS.Capsule;
   static readonly R = 0.3; static readonly HALF = 0.56; static readonly FOOT = Physics.R + Physics.HALF;
   static async create(g: GroundGrid, cols: Collider[]) {
-    await RAPIER.init(); const p = new Physics(); p.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); p.world.timestep = STEP;
+    await loadRapier(); const p = new Physics(); p.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); p.world.timestep = STEP;
     // heightfield is column-major: rows run along +Z, columns along +X, centred on its origin
     const nr = g.rows - 1, nc = g.cols - 1, h = new Float32Array(g.rows * g.cols); for (let c = 0; c < g.cols; c++) for (let r = 0; r < g.rows; r++) h[c * g.rows + r] = g.h[r * g.cols + c];
     const q = groups(G_WORLD, 0xffff);
@@ -34,7 +40,12 @@ export class Physics {
   cameraCast(o: THREE.Vector3, dir: THREE.Vector3, max: number) { const h = this.world.castShape(o, { x: 0, y: 0, z: 0, w: 1 }, dir, this.ball, 0.02, max, true, undefined, groups(G_BODY, G_WORLD)); return h ? Math.max(0, h.time_of_impact) : max; }
   free(foot: THREE.Vector3) { return !this.world.intersectionWithShape({ x: foot.x, y: foot.y + Physics.FOOT + 0.12, z: foot.z }, { x: 0, y: 0, z: 0, w: 1 }, this.probe, undefined, groups(G_BODY, G_WORLD)); }
   /** height of the first surface below (x, z) starting at y */
-  ground(x: number, y: number, z: number, max = 60) { const h = this.world.castRay(new RAPIER.Ray({ x, y, z }, { x: 0, y: -1, z: 0 }), max, true, undefined, groups(G_BODY, G_WORLD)); return h ? y - h.timeOfImpact : null; }
+  /** A vertical ray at exactly whole-metre x or z can pass between the 1 m heightfield cells and hit nothing (seen along whole lines
+   *  beside the Library), so a miss is retried a few millimetres off the cell edge. */
+  ground(x: number, y: number, z: number, max = 60) {
+    for (const [dx, dz] of [[0, 0], [0.0031, 0.0017]]) { const h = this.world.castRay(new RAPIER.Ray({ x: x + dx, y, z: z + dz }, { x: 0, y: -1, z: 0 }), max, true, undefined, groups(G_BODY, G_WORLD)); if (h) return y - h.timeOfImpact; }
+    return null;
+  }
   blocked(a: THREE.Vector3, b: THREE.Vector3) { const d = b.clone().sub(a), L = d.length(); if (L < 1e-3) return false; d.divideScalar(L); return !!this.world.castRay(new RAPIER.Ray(a, d), L, true, undefined, groups(G_BODY, G_WORLD)); }
   free_() { this.world.free(); }
 }
