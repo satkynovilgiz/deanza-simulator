@@ -19,6 +19,23 @@ const hit = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(s
   return t === e || e.contains(t) ? 'ok' : `blocked by ${t?.id || t?.className || t?.tagName}`; }, sel);
 const overflow = (p) => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth);
 const sections = {
+  /** design system: theme switch and persistence, no overlap of the card with the Find My Class button, SVG close buttons */
+  async design() {
+    const p = await open('?test=1');
+    ok('starts in the light theme by default (system light)', (await p.evaluate(() => document.documentElement.dataset.theme)) === 'light');
+    await p.evaluate(() => document.querySelector('#m-set').click()); await p.selectOption('select[name=theme]', 'dark');
+    ok('choosing Dark switches the panels at once', await p.evaluate(() => document.documentElement.dataset.theme === 'dark' && getComputedStyle(document.querySelector('#dlg-pause')).backgroundColor !== 'rgb(255, 255, 255)'));
+    await p.reload(); await p.waitForFunction(() => window.__sim, null, { timeout: 120000 }); ok('the theme is kept after reloading', (await p.evaluate(() => document.documentElement.dataset.theme)) === 'dark');
+    await p.fill('#q', 'campus center'); await p.press('#q', 'Enter'); await p.waitForSelector('#place:not([hidden])'); await p.waitForTimeout(400);
+    const gap = await p.evaluate(() => { const a = document.querySelector('#place').getBoundingClientRect(), b = document.querySelector('#classbtn').getBoundingClientRect(); return b.height ? b.top - a.bottom : 99; });
+    ok('an open card ends above the Find My Class button', gap >= 0, `${gap.toFixed(0)} px`);
+    ok('close buttons are SVG icons with a name', await p.evaluate(() => ['#place .x', '#qclear', '#gstop'].every((q) => { const e = document.querySelector(q); return e && e.querySelector('svg') && e.getAttribute('aria-label') && !e.textContent.trim(); })));
+    ok('the selected map label stays a dark chip in the dark theme', await p.evaluate(() => { const e = document.querySelector('.lb.sel span'); return !e || getComputedStyle(e).backgroundColor === 'rgb(28, 33, 38)'; }));
+    await p.evaluate(() => document.querySelector('#m-set').click()); await p.selectOption('select[name=theme]', 'auto'); ok('Automatic follows the system again', (await p.evaluate(() => document.documentElement.dataset.theme)) === 'light');
+    const f = await open('?2d&test=1', {}, 'gpu'); await f.evaluate(() => localStorage.setItem('deanza.theme.v1', 'dark')); await f.reload(); await f.waitForFunction(() => window.__flat, null, { timeout: 60000 });
+    ok('the 2D map uses the theme too', (await f.evaluate(() => document.documentElement.dataset.theme)) === 'dark');
+    ok('design: no errors', !p.errs.length && !f.errs.length, [...p.errs, ...f.errs].join(' | ')); await p.context().close(); await f.context().close();
+  },
   /** landmark models, ground and street changes of Tasks 04 and 05, in the built app */
   async surroundings() {
     const p = await open('?test=1');
