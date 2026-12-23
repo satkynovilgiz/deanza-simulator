@@ -99,10 +99,32 @@ const LEAF = new THREE.Color(0.74, 0.84, 0.78), CAP = 420, MID_CAP = 900,
   // summer foliage in the campus photos is dusty olive rather than lawn green: take a fifth of the saturation out after the texture
   TONE = 'diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))), diffuseColor.rgb, .78) * vec3(1.02, 1., .96);', VIEWS = [0, 0.5, 1, 1.45]; // radians above the horizon
 
+/** Soft darkening where a trunk or shrub meets the ground. Shadow maps leave the foot of a trunk as bright as open ground when it stands
+ *  in shade, so it looks pasted on. One flat instanced quad per plant, tilted to the terrain, fading out by 70 m so it costs nothing
+ *  from the air. Positions are the surveyed trees (or the placed shrubs); nothing is added that is not already there. */
+export class ContactShade {
+  mesh: THREE.InstancedMesh; private M = new THREE.Matrix4(); private Q = new THREE.Quaternion(); private n = V(0, 1, 0); private up = V(0, 1, 0);
+  constructor(cap: number, strength: number) {
+    const g = new THREE.PlaneGeometry(2, 2); g.rotateX(-Math.PI / 2);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { k: { value: strength } }, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      vertexShader: 'varying vec2 vU; varying float vD; void main() { vU = uv * 2. - 1.; vec4 mv = viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.); vD = -mv.z; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform float k; varying vec2 vU; varying float vD; void main() { float r = length(vU), a = 1. - smoothstep(.12, 1., r); a *= a * k * (1. - smoothstep(45., 70., vD)); if (a < .004) discard; gl_FragColor = vec4(0., 0., 0., a); }',
+    });
+    this.mesh = new THREE.InstancedMesh(g, mat, cap); this.mesh.frustumCulled = false; this.mesh.count = 0; this.mesh.renderOrder = -1; this.mesh.name = 'contact-shade';
+  }
+  /** writes instance i at (x, z) with radius r, lying on the terrain */
+  set(i: number, ter: Terrain, x: number, z: number, r: number) {
+    const e = 0.6, hx = ter.at(x + e, z) - ter.at(x - e, z), hz = ter.at(x, z + e) - ter.at(x, z - e); this.n.set(-hx, 2 * e, -hz).normalize();
+    this.M.compose(V(x, ter.at(x, z) + 0.03, z), this.Q.setFromUnitVectors(this.up, this.n), V(r, 1, r)); this.mesh.setMatrixAt(i, this.M);
+  }
+  done(n: number) { this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true; }
+}
+
 export class Forest {
   group = new THREE.Group(); arch: Arch[]; near: { leaf: THREE.InstancedMesh; wood: THREE.InstancedMesh }[] = []; mid: THREE.InstancedMesh[] = []; far!: THREE.InstancedMesh; midCount = 0;
   items: { x: number; y: number; z: number; h: number; r: number; a: number; q: number; t: number; g: number }[] = []; nearDist = 60; nearCount = 0; farMat!: THREE.ShaderMaterial;
-  private f = V(0, 0, 1); private lp = V(1e9, 0, 0); private lf = V(0, 0, 0); private lm = false; private ln = -1; private shade: THREE.InstancedMesh[] = []; around: THREE.InstancedMesh | null = null; private atlas!: THREE.WebGLRenderTarget;
+  private f = V(0, 0, 1); private lp = V(1e9, 0, 0); private lf = V(0, 0, 0); private lm = false; private ln = -1; private shade: THREE.InstancedMesh[] = []; contact!: ContactShade; around: THREE.InstancedMesh | null = null; private atlas!: THREE.WebGLRenderTarget;
 
   constructor(m: Manifest, ter: Terrain, t: Tex, r: THREE.WebGLRenderer, dens: number) {
     this.arch = [conifer(3, 24, 3.6), conifer(11, 20, 3.4),
@@ -113,6 +135,8 @@ export class Forest {
       const q = R(), a = k === 0 ? (q < 0.65 ? 0 : 1) : k === 1 ? (h > 9 && rad > 3 ? 2 : q < 0.5 ? 3 : 4) : 5;
       this.items.push({ x: e, z: -n, y: ter.at(e, -n) - 0.05, h: k === 0 ? h * 1.02 : h, r: rad * (k === 0 ? 1.02 : 1.06), a, q: R() * 6.28, t: 0.86 + 0.26 * R(), g: R() * 2 - 1 });
     }
+    // trunk feet: radius grows with the crown but stays near the trunk; small trees and palms get less
+    this.contact = new ContactShade(this.items.length, 0.42); this.items.forEach((t, i) => this.contact.set(i, ter, t.x, t.z, Math.min(2.4, 0.7 + t.r * 0.28))); this.contact.done(this.items.length); this.group.add(this.contact.mesh);
     const bark = new THREE.MeshLambertMaterial({ map: t.bark, normalMap: t.bark_n ?? null, normalScale: new THREE.Vector2(0.9, 0.9), vertexColors: true }), L: Record<string, THREE.MeshLambertMaterial> = {};
     for (const tex of ['needle', 'leaf_broad', 'leaf_small']) {
       const mt = new THREE.MeshLambertMaterial({ color: LEAF, map: t[tex], alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true });
@@ -237,7 +261,7 @@ export class Forest {
 
 /** Low planting in mapped beds and grass tufts near the player: seeded filler placed only inside measured planting areas. */
 export class Undergrowth {
-  group = new THREE.Group(); private shrub: THREE.InstancedMesh; private tuft: THREE.InstancedMesh; private key = '';
+  group = new THREE.Group(); private shrub: THREE.InstancedMesh; private tuft: THREE.InstancedMesh; private key = ''; private contact = new ContactShade(1400, 0.3);
   constructor(private ter: Terrain, t: Tex, private blocked: (x: number, z: number) => boolean, public q: number) {
     const fix = (s: { fragmentShader: string }) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', SOFT_NORMAL); };
     const b = broad(77, 0.9, 0.62, 5, 46, 0.5, 'leaf_small', 0.02), mt = new THREE.MeshLambertMaterial({ map: t.leaf_small, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true }); mt.onBeforeCompile = fix;
@@ -252,6 +276,7 @@ export class Undergrowth {
     const gm = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true }); gm.onBeforeCompile = fix; this.tuft = new THREE.InstancedMesh(g.geo(), gm, 4200);
     for (const m of [this.shrub, this.tuft]) { m.frustumCulled = false; m.receiveShadow = true; m.count = 0; this.group.add(m); }
     this.shrub.setColorAt(0, new THREE.Color());
+    this.group.add(this.contact.mesh);
   }
   update(p: THREE.Vector3) {
     const k = `${Math.round(p.x / 5)},${Math.round(p.z / 5)},${this.q}`; if (k === this.key) return; this.key = k;
@@ -260,13 +285,13 @@ export class Undergrowth {
       const r = rng(i * 7349 + j * 9151), x = (i + r()) * st, z = (j + r()) * st; if ((x - p.x) ** 2 + (z - p.z) ** 2 > R * R) continue;
       const s = this.ter.surface(x, z); if (s.bed < 0.8 || s.grass > 0.15 || r() > (s.canopy > 0.5 ? 0.22 : 0.55) || this.blocked(x, z)) continue;
       const h = 0.45 + r() * 0.75, v = 0.75 + r() * 0.5; M.compose(P.set(x, this.ter.at(x, z) - 0.05, z), Q.setFromAxisAngle(Y, r() * 6.28), S.set(h * 1.25, h * (0.6 + r() * 0.5), h * 1.25));
-      this.shrub.setMatrixAt(ns, M); this.shrub.setColorAt(ns++, c.setRGB(v * (0.95 + r() * 0.3), v, v * (0.75 + r() * 0.35)));
+      this.contact.set(ns, this.ter, x, z, h * 0.95); this.shrub.setMatrixAt(ns, M); this.shrub.setColorAt(ns++, c.setRGB(v * (0.95 + r() * 0.3), v, v * (0.75 + r() * 0.35)));
     }
     const R2 = 13 * this.q, s2 = 0.34;
     for (let i = Math.floor((p.x - R2) / s2); i < (p.x + R2) / s2; i++) for (let j = Math.floor((p.z - R2) / s2); j < (p.z + R2) / s2 && nt < 4200; j++) {
       const r = rng(i * 3167 + j * 8753), x = (i + r()) * s2, z = (j + r()) * s2, d = Math.hypot(x - p.x, z - p.z); if (d > R2 || this.ter.surface(x, z).grass < 0.72 || r() > 1.15 - d / R2) continue;
       M.compose(P.set(x, this.ter.at(x, z), z), Q.setFromAxisAngle(Y, r() * 6.28), S.set(1, 0.7 + r() * 0.7, 1)); this.tuft.setMatrixAt(nt++, M);
     }
-    this.shrub.count = ns; this.tuft.count = nt; this.shrub.instanceMatrix.needsUpdate = this.tuft.instanceMatrix.needsUpdate = true; if (this.shrub.instanceColor) this.shrub.instanceColor.needsUpdate = true;
+    this.contact.done(ns); this.shrub.count = ns; this.tuft.count = nt; this.shrub.instanceMatrix.needsUpdate = this.tuft.instanceMatrix.needsUpdate = true; if (this.shrub.instanceColor) this.shrub.instanceColor.needsUpdate = true;
   }
 }

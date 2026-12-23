@@ -83,6 +83,17 @@ export function buildingMaterials(t: Tex): Record<Mat, THREE.MeshStandardMateria
     concrete: wettable(macroVariation(new THREE.MeshStandardMaterial({ map: rep(t.concrete, 1 / 3), normalMap: rep(t.concrete_n, 1 / 3), normalScale: new THREE.Vector2(0.35, 0.35), roughnessMap: rep(t.concrete_r, 1 / 3), roughness: 1, vertexColors: true }), 0.08)),
   };
 }
+/** near-ground only: per-slab variation of poured concrete (see the comment inside) */
+const SLAB = `
+#ifndef FAR_GROUND
+// Poured concrete is scored into 1.5 m slabs (the texture's joints fall on that grid in world space). Each slab takes one of the texture's
+// four slabs, mirrored at random, and a small tone of its own, as separate pours weather differently; the joints stay where they are.
+vec3 slab(sampler2D t, vec2 p, vec2 gx, vec2 gy) {
+  vec2 c = floor(p / 1.5), f = fract(p / 1.5); float h = fract(sin(dot(c, vec2(41.3, 289.1))) * 43758.5453), h2 = fract(h * 13.7 + .31);
+  if (h > .5) f.x = 1. - f.x; if (h2 > .5) f.y = 1. - f.y; vec2 o = floor(vec2(fract(h * 7.1), fract(h2 * 5.3)) * 2.) * .5;
+  return textureGrad(t, o + f * .5, gx / 3., gy / 3.).rgb * (1. + (h - .5) * .09 + (h2 - .5) * .04) * mix(vec3(1.015, 1., .975), vec3(.985, 1., 1.02), h2);
+}
+#endif`;
 /** `far`: the same surfaces for views from the air, using each texture's average colour instead of its detail (much cheaper per pixel) */
 export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: Manifest, far = false) {
   const mat = new THREE.MeshLambertMaterial(), w = m.window;
@@ -91,7 +102,7 @@ export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: 
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { wet: weather.wet, wetSky: weather.sky, rt: weather.t, s1: { value: s1 }, s2: { value: s2 }, tC: { value: t.concrete }, tP: { value: t.paver }, tA: { value: t.asphalt }, tG: { value: t.grass }, tM: { value: t.mulch }, mask: { value: mask }, around: around.map, aOn: around.on, win: { value: new THREE.Vector4(w.w, -w.n, 1 / (w.e - w.w), 1 / (w.n - w.s)) } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvec3 wetSheen = vec3(0.);\nvarying vec3 vW; uniform sampler2D s1,s2,tC,tP,tA,tG,tM,mask,around; uniform vec4 win; uniform float aOn, wet, rt; uniform vec3 wetSky;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += wetSheen;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvec3 wetSheen = vec3(0.);\nvarying vec3 vW; uniform sampler2D s1,s2,tC,tP,tA,tG,tM,mask,around; uniform vec4 win; uniform float aOn, wet, rt; uniform vec3 wetSky;\n' + SLAB).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += wetSheen;')
       .replace('#include <map_fragment>', `
       vec2 p = vW.xz, gx = dFdx(p), gy = dFdy(p); vec2 q = (p - win.xy) * win.zw; vec3 a = texture2D(s1, q).rgb, b = texture2D(s2, q).rgb;
       float mac = texture2D(tC, p * .021).g * 1.15, rag = 0.;
@@ -109,16 +120,34 @@ export function groundMaterial(t: Tex, s1: THREE.Texture, s2: THREE.Texture, m: 
         float as = smoothstep(.38, .62, a.b), pv = smoothstep(.45, .55, b.g); vec2 e = p - vec2(7.05, -5.0); vec2 d1 = abs(e) - vec2(17.25, 14.6); float band = max(d1.x, d1.y);
         // concrete band round the paver square and the square the fountain stands on (lidar reflectance)
         vec2 d2 = abs(p - vec2(1.5, -3.2)) - vec2(9.6, 8.9); float cc = max(step(-.75, band) * step(band, .02), step(max(d2.x, d2.y), 0.));
+        #ifdef FAR_GROUND
         if (as < .99 || cc > .5) col = TX(tC, 1. / 3.) * 1.12;
+        #else
+        if (as < .99 || cc > .5) col = slab(tC, p, gx, gy) * 1.12;
+        #endif
         if (as > .01 && cc < .5 && pv < .99) col = mix(col, TX(tA, 1. / 2.2) * vec3(1.42,1.37,1.29), as);
         if (pv > .01 && cc < .5) col = mix(col, TX(tP, 1. / 2.4), pv);
         col = mix(col, vec3(.50,.17,.13) * (.8 + .4 * mac), smoothstep(.45,.55,b.r));
         float edge = smoothstep(.22,.42,a.r+a.g) * (1.-smoothstep(.42,.62,a.r+a.g)); col *= 1. - .22 * edge;
       }
       if (bed > .01 && lawn < .99) col = mix(col, TX(tM, 1. / 2.6) * 1.12, bed);
+      #ifndef FAR_GROUND
+      // Bed edges: bare soil where the mulch thins at the edge, and a little soil kicked out onto the paving (distance in metres, as for the curb)
+      if (abs(vb - .5) < .3 && lawn < .5) {
+        vec2 ox = vec2(.45 * win.z, 0.), oy = vec2(0., .45 * win.w); vec2 gb = vec2(texture2D(s1, q + ox).g - texture2D(s1, q - ox).g, texture2D(s1, q + oy).g - texture2D(s1, q - oy).g) / .9;
+        float d = (vb - .5) / max(length(gb), .06), patchy = TX(tM, 1. / .7).g; // > 0 inside the bed
+        float soil = bed * (1. - smoothstep(0., .22, d)) * .55 + smoothstep(-.3, 0., d) * (1. - bed) * .3 * smoothstep(.25, .45, patchy);
+        col = mix(col, vec3(.36, .27, .19) * (.75 + .5 * patchy), soil);
+      }
+      #endif
       if (lawn > .01) { vec3 gr = mix(TX(tG, 1. / 2.1), TX(tG, 1. / 7.3), .35) * mix(vec3(1.12,1.02,.78), vec3(.92,1.04,.9), smoothstep(.55,.85,mac)) * vec3(.92,.96,1.02);
         // irrigated lawns in August are a muted green with straw-coloured patches where the sprinklers miss, not a uniform lawn green
-        float gl = dot(gr, vec3(.3,.59,.11)); gr = mix(vec3(gl), gr, .8) * .94; gr = mix(gr, vec3(gl * 1.3, gl * 1.16, gl * .74), .38 * smoothstep(.42, .12, mac)); col = mix(col, gr, lawn); }
+        float gl = dot(gr, vec3(.3,.59,.11)); gr = mix(vec3(gl), gr, .8) * .94; gr = mix(gr, vec3(gl * 1.3, gl * 1.16, gl * .74), .38 * smoothstep(.42, .12, mac)); 
+        #ifndef FAR_GROUND
+        // blades up close: more contrast between blades only where a pixel covers a few centimetres, so lawns do not shimmer from further away
+        float nearK = 1. - smoothstep(.015, .05, length(fwidth(p))); if (nearK > 0.) { float bl = dot(TX(tG, 1. / .6), vec3(.3, .59, .11)); gr *= mix(1., clamp(bl / .33, .55, 1.5), nearK * .55); }
+        #endif
+        col = mix(col, gr, lawn); }
       #ifndef FAR_GROUND
       // Concrete mow curb round lawns, as along the quad's walks: distance to the lawn edge in metres from the mask's gradient (a cheap signed distance)
       if (abs(vl - .5) < .3) {
