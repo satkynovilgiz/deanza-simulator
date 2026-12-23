@@ -1,4 +1,5 @@
 import { instructions, type Confidence, type Navigator, type Place } from '../nav';
+import type { Trip } from '../trip';
 import type { P2 } from '../world/data';
 import { BROWSE, infoFor, KINDS, kindOf, ofKind, SOURCE, type Kind } from '../places';
 import { Sheet, type SheetState } from './sheet';
@@ -19,6 +20,8 @@ export interface MapHost {
   walk: ((p: Place | null) => void) | null;
   /** where routes start, in words */
   from: string;
+  /** the multi-stop route, where this map offers one */
+  trip?: Trip;
   /** the phone sheet settled at a new height */
   sheet?: (px: number, state: SheetState) => void;
 }
@@ -89,6 +92,8 @@ export class Explorer {
         const st = instructions(r, this.nav.arrival(p)), d = el('details', 'steps'), ol = el('ol'); st.forEach((x) => ol.append(el('li', '', x.text))); d.append(el('summary', '', `${st.length} steps`), ol); out.append(d); }
       out.append(label, el('p', 'fine', 'Step-free access is not verified.')); if (this.host.walk) { const s = el('button', 'primary', 'Start walking'); s.type = 'button'; s.id = 'startroute'; s.onclick = () => this.host.walk!(null); out.append(s); }
     }; dir.onclick = route; c.append(acts, out);
+    // multi-stop: adds this place to the route panel; says which stop it became
+    const tr = this.host.trip; if (tr) { const add = el('button', 'add-stop'), paintAdd = () => { const i = tr.stops.lastIndexOf(p); add.replaceChildren(icon('plus'), i >= 0 ? `Stop ${i + 1} on your route` : 'Add stop to route'); add.setAttribute('aria-pressed', String(i >= 0)); }; add.type = 'button'; add.id = 'addstop'; paintAdd(); add.onclick = () => { if (!tr.add(p) && tr.stops.at(-1) !== p) out.replaceChildren(el('p', 'fine', 'A route can have up to 8 stops.')); paintAdd(); }; c.append(add); }
     // what a student needs comes first: how to get in, and what is inside. Measurements and modelling notes are in "Map data".
     const doc = this.nav.verified(p), entry = el('p', `entry ${doc ? 'ok' : 'unknown'}`); entry.append(icon('info'), el('span', '', doc ? 'Entrance documented. Directions end there.' : 'Entrance not documented. Directions end at the nearest mapped path.')); c.append(entry);
     if (f.services.length) { const ul = el('ul', 'svc'); f.services.forEach((s) => ul.append(el('li', '', s))); c.append(el('h3', '', 'On the college map'), ul); }

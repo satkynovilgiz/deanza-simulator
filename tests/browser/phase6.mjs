@@ -19,6 +19,52 @@ const hit = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(s
   return t === e || e.contains(t) ? 'ok' : `blocked by ${t?.id || t?.className || t?.tagName}`; }, sel);
 const overflow = (p) => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth);
 const sections = {
+  /** multi-stop routes: build, reorder, remove, reverse, preview (animated only when asked, never with reduced motion), walk leg to leg, keep state across map and walk, 2D map, phone layout */
+  async trip() {
+    const add = async (p, q) => { await p.fill('#q', q); await p.press('#q', 'Enter'); await p.waitForSelector('#place:not([hidden])'); await p.evaluate(() => document.querySelector('#addstop').click()); await p.waitForTimeout(120); };
+    const names = (p) => p.evaluate(() => [...document.querySelectorAll('#trip li .name')].map((b) => b.textContent));
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const p = await open('?test=1'); for (const q of ['Campus Center', 'Library', 'S3', 'Planetarium']) await add(p, q);
+    ok('adding four places lists four numbered stops', same(await names(p), ['Campus Center', 'Library', 'S3', 'Planetarium']));
+    ok('the card says which stop a place became', (await p.textContent('#addstop')).includes('Stop 4 on your route'));
+    const legs = await p.evaluate(() => [...document.querySelectorAll('#trip .leg')].map((l) => l.textContent)), total = await p.textContent('#trip .sum strong');
+    ok('each leg shows its distance and time, and there is a total', legs.length === 3 && legs.every((l) => / m · \d+ min to /.test(l)) && /about \d+ min walking/.test(total), `${legs.join(' / ')} | ${total}`);
+    ok('the route line is on the map, ending at the last stop', await p.evaluate(() => __sim.trip.line && __sim.trip.shown && __sim.trip.dest === 'Planetarium'));
+    await p.click('#trip button[aria-label="Move S3 earlier"]'); ok('moving a stop reorders the route', same(await names(p), ['Campus Center', 'S3', 'Library', 'Planetarium']));
+    ok('the first stop cannot move earlier', await p.evaluate(() => document.querySelector('#trip li:first-child button[aria-label$="earlier"]').disabled));
+    await p.click('#trip button[aria-label="Reverse route"]'); ok('reverse turns the order around', same(await names(p), ['Planetarium', 'Library', 'S3', 'Campus Center']) && (await p.evaluate(() => __sim.trip.dest)) === 'Campus Center');
+    await p.click('#trip button[aria-label="Remove Library"]'); ok('removing a stop re-plans the rest', same(await names(p), ['Planetarium', 'S3', 'Campus Center']) && (await p.$$('#trip .leg')).length === 2);
+    await p.evaluate(() => document.querySelector('#place .x')?.click()); await p.waitForTimeout(200);
+    await p.click('#trip-preview'); await p.waitForTimeout(250); ok('preview flies along the route when motion is allowed', await p.evaluate(() => __sim.orbit.flying));
+    // walking: start at the first stop; arriving at a stop moves on to the next leg
+    await p.click('#trip-walk'); await p.waitForFunction(() => __sim.mode === 'play', null, { timeout: 30000 }); await p.waitForTimeout(400);
+    let t = await p.evaluate(() => __sim.trip); ok('walking starts at the first stop and heads for the second', t.dest === 'S3' && same(t.next, ['Campus Center']), JSON.stringify(t));
+    await p.keyboard.press('KeyM'); await p.waitForFunction(() => __sim.mode === 'map', null, { timeout: 30000 }); t = await p.evaluate(() => __sim.trip);
+    ok('switching to the map keeps the stops, the line and the next leg', t.stops.length === 3 && t.line && same(t.next, ['Campus Center']), JSON.stringify(t));
+    await p.click('#m-walk'); await p.waitForFunction(() => __sim.mode === 'play', null, { timeout: 30000 }); await p.waitForTimeout(300);
+    const placed = await p.evaluate(() => { const [x, z] = __sim.pin; for (const r of [1, 2, 2.5]) for (let i = 0; i < 8; i++) if (__sim.player.place(x + Math.cos(i) * r, z + Math.sin(i) * r, 0)) return true; return false; });
+    await p.waitForFunction(() => __sim.trip.dest === 'Campus Center', null, { timeout: 8000 }).catch(() => {});
+    t = await p.evaluate(() => ({ ...__sim.trip, hint: document.querySelector('#hint').textContent }));
+    ok('reaching a stop starts the next leg and says so', placed && t.dest === 'Campus Center' && t.next.length === 0 && t.hint.startsWith('Reached S3. Next: Campus Center'), JSON.stringify(t));
+    await p.keyboard.press('KeyM'); await p.waitForFunction(() => __sim.mode === 'map', null, { timeout: 30000 });
+    await p.click('#trip-clear'); ok('clear removes the panel and the line', await p.evaluate(() => document.querySelector('#trip').hidden && !__sim.trip.line && !__sim.trip.shown));
+    ok('trip: no errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
+    // reduced motion: preview frames the route without flying
+    const r = await open('?test=1', { reducedMotion: 'reduce' }); for (const q of ['Library', 'Planetarium']) await add(r, q); await r.evaluate(() => document.querySelector('#place .x')?.click());
+    await r.click('#trip-preview'); await r.waitForTimeout(150); ok('with reduced motion the preview does not fly', await r.evaluate(() => !__sim.orbit.flying));
+    await r.waitForTimeout(300); ok('after the preview every stop is labelled on the map', await r.evaluate(() => ['Library', 'Planetarium'].every((t) => [...document.querySelectorAll('.lb.on.sel')].some((l) => l.textContent.trim() === t)))); await r.context().close();
+    // phone: the panel starts as a summary with its actions, opens on request, and does not overflow
+    const ph = await open('?test=1', { viewport: { width: 390, height: 844 }, ...PHONE }); for (const q of ['Library', 'S3', 'Planetarium']) await add(ph, q); await ph.evaluate(() => document.querySelector('#place .x')?.click()); await ph.waitForTimeout(300);
+    const h0 = await ph.evaluate(() => document.querySelector('#trip').getBoundingClientRect().height); ok('phone: the route panel starts collapsed', h0 < 160 && (await hit(ph, '#trip-walk')) === 'ok', `${h0 | 0}px`);
+    await ph.locator('#trip .toggle').tap(); await ph.waitForTimeout(150); ok('phone: the stop list opens on request', (await ph.evaluate(() => document.querySelectorAll('#trip li').length === 3 && document.querySelector('#trip .toggle').getAttribute('aria-expanded') === 'true')) && (await overflow(ph)) <= 0);
+    await ph.context().close();
+    // 2D map: same panel, line drawn, no walking; preview moves the view to fit the route
+    const f = await open('?2d&test=1'); for (const q of ['Library', 'S3']) await add(f, q);
+    ok('2D map: the route is drawn and walking is not offered', await f.evaluate(() => window.__flat.map.route?.pts.length > 2 && document.querySelector('#trip-walk').hidden));
+    const v0 = await f.evaluate(() => [window.__flat.map.cx, window.__flat.map.cy, window.__flat.map.z].join()); await f.click('#trip-preview');
+    ok('2D map: preview moves the view to the route', (await f.evaluate(() => [window.__flat.map.cx, window.__flat.map.cy, window.__flat.map.z].join())) !== v0);
+    ok('trip 2D: no errors', !f.errs.length, f.errs.join(' | ')); await f.context().close();
+  },
   /** classroom search spellings, confidence tags, turn-by-turn steps, arrival line and automatic re-routing */
   async classroom() {
     const p = await open('?test=1'), first = async (q) => { await p.fill('#q', ''); await p.fill('#q', q); await p.waitForTimeout(250); return p.evaluate(() => { const b = document.querySelector('#results li button'); return b ? { name: b.querySelector('.t').firstChild.textContent.trim(), tag: b.querySelector('.tag')?.textContent ?? '', note: b.querySelector('small').textContent } : null; }); };
