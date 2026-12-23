@@ -5,7 +5,7 @@
 //   alignment    root at the footprint centroid and floor height; the model's plan centred on the footprint
 //   dimensions   plan extent within the mapped outline plus porches and eaves; height within the measured roof and parapet
 //   orientation  model upright (y up) and its long axis along the footprint's long axis, not turned or mirrored
-//   ground       walls reach the floor (not floating) and nothing digs far below it
+//   ground       walls reach the floor (not floating) and nothing digs below the lowest measured ground round the building
 //   materials    only names the app can map to its shared materials; no textures, or no texture without an image
 //   surfaces     no duplicated triangles (z-fighting) and few faces whose winding disagrees with their normals
 //   colliders    collision boxes inside the drawn model and covering it in plan
@@ -57,10 +57,12 @@ export function checkModel(root: THREE.Object3D, b: Building, o: { version?: num
   if (off > 0.05) err('alignment', `root is ${off.toFixed(2)} m from the footprint centroid`); if (Math.abs(root.position.y - b.floor) > 0.05) err('alignment', `root height ${root.position.y.toFixed(2)} m, floor is ${b.floor.toFixed(2)} m`);
   // gather LOD0 in building-local space
   const box = new THREE.Box3(), plan: [number, number][] = []; let near = 0, below = 0, flipped = 0, all = 0; const seen = new Map<string, number>(); let dup = 0;
+  // walls go down to the lowest measured ground round the building (b.low, from lidar), plus footings; nothing should go further
+  const deep = Math.min(-2.5, b.low - b.floor - 1);
   let upArea = 0; const key = (v: THREE.Vector3) => `${Math.round(v.x * 200)},${Math.round(v.y * 200)},${Math.round(v.z * 200)}`, e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), fn = new THREE.Vector3();
   triangles(l0, root, (a, bb, cc, n) => {
     box.expandByPoint(a).expandByPoint(bb).expandByPoint(cc); all++;
-    for (const v of [a, bb, cc]) { if (Math.abs(v.y) < 0.15) near++; if (v.y < -2.5) below++; }
+    for (const v of [a, bb, cc]) { if (Math.abs(v.y) < 0.15) near++; if (v.y < deep) below++; }
     e1.subVectors(bb, a); e2.subVectors(cc, a); fn.crossVectors(e1, e2); const ar = fn.length() / 2; if (ar < 1e-6) return;
     if (n && n.lengthSq() > 1e-8 && fn.dot(n) < 0) flipped++; if (fn.y / (2 * ar) > 0.7) upArea += ar;
     const cen = new THREE.Vector3().add(a).add(bb).add(cc).divideScalar(3); if (Math.abs(fn.y) / (2 * ar) < 0.3 && cen.y < 1.5) plan.push([cen.x + root.position.x, -(cen.z + root.position.z)]);
@@ -88,7 +90,7 @@ export function checkModel(root: THREE.Object3D, b: Building, o: { version?: num
   const fa = axis(edgeSamples(b.outline)), ma = plan.length > 20 ? axis(plan) : null;
   if (ma && fa.elong > 0.15 && ma.elong > 0.15) { let d = Math.abs(ma.angle - fa.angle) % Math.PI; d = Math.min(d, Math.PI - d); stats.axisDeg = +((d * 180) / Math.PI).toFixed(1); if (d > (20 * Math.PI) / 180) err('orientation', `walls run ${stats.axisDeg}° off the footprint's long axis`); }
   // ground: something stands on the floor; little goes deep below it (foundations and the step down to the plaza are fine)
-  if (near < 12) err('ground', 'no geometry at floor level: the model floats'); if (below > 0) err('ground', `${below} vertices more than 2.5 m below the floor`);
+  if (near < 12) err('ground', 'no geometry at floor level: the model floats'); if (below > 0) err('ground', `${below} vertices more than ${(-deep).toFixed(1)} m below the floor (lowest ground ${(b.low - b.floor).toFixed(1)} m)`);
   // materials
   const names = new Set<string>(); let noImage = 0, textures = 0;
   root.traverse((x) => { const me = x as THREE.Mesh; if (!me.isMesh) return; for (const m of [me.material].flat() as THREE.MeshStandardMaterial[]) { names.add(m.name); for (const t of [m.map, m.normalMap, m.roughnessMap, m.aoMap].filter(Boolean) as THREE.Texture[]) { textures++; if (!t.image) noImage++; } } });

@@ -8,7 +8,7 @@ import { landmarkOverride, MODEL_VERSION } from '../src/world/landmarks';
 import { Mesher } from '../src/world/mesher';
 
 const m = parseManifest(JSON.parse(readFileSync('public/world/campus.json', 'utf8')));
-const lib = m.buildings.find((b) => b.landmark === 'library')!;
+const lib = m.buildings.find((b) => b.landmark === 'library')!, cc = m.buildings.find((b) => b.landmark === 'campus-center')!;
 const load = (f: string) => new Promise<THREE.Group>((ok, no) => { const b = readFileSync(f); new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '', (g) => ok(g.scene), no); });
 const tris = (o: THREE.Object3D) => { let n = 0; o.traverse((c) => { const g = (c as THREE.Mesh).geometry; if (g) n += (g.index?.count ?? g.attributes.position.count) / 3; }); return n; };
 
@@ -34,13 +34,13 @@ describe('landmark model file (public/models/library.glb)', async () => {
 describe('procedural fallback for a landmark with a model', () => {
   it('keeps the landmark in its own meshes so the model replaces only that building', () => {
     const k = new CampusBuilder(); for (const b of m.buildings) k.add(b); const g = k.m.build({ stucco: new THREE.MeshBasicMaterial(), tile: new THREE.MeshBasicMaterial(), plain: new THREE.MeshBasicMaterial(), glass: new THREE.MeshBasicMaterial(), slats: new THREE.MeshBasicMaterial(), concrete: new THREE.MeshBasicMaterial(), panel: new THREE.MeshBasicMaterial(), timber: new THREE.MeshBasicMaterial(), metal: new THREE.MeshBasicMaterial() });
-    const own = g.children.filter((c) => c.userData.group === lib.id), others = g.children.filter((c) => c.userData.group && c.userData.group !== lib.id);
-    expect(own.length).toBeGreaterThan(2); expect(others).toHaveLength(0);
-    expect(m.buildings.filter((b) => landmarkOverride(b)?.glb).map((b) => b.id)).toEqual([lib.id]);
+    // each building with a model has meshes of its own; no other building does
+    const own = g.children.filter((c) => c.userData.group === lib.id), mine = g.children.filter((c) => c.userData.group === cc.id), others = g.children.filter((c) => c.userData.group && c.userData.group !== lib.id && c.userData.group !== cc.id);
+    expect(own.length).toBeGreaterThan(2); expect(mine.length).toBeGreaterThan(2); expect(others).toHaveLength(0);
+    expect(m.buildings.filter((b) => landmarkOverride(b)?.glb).map((b) => b.id).sort()).toEqual([lib.id, cc.id].sort());
   });
   it('the kit adds detail without changing the collision shapes the walking physics uses', () => {
-    const a = new CampusBuilder(new Mesher(false)), b = new CampusBuilder(new Mesher(false)); b.kit = true; a.add(lib); b.add(lib);
-    expect(b.colliders).toEqual(a.colliders);
+    for (const x of [lib, cc]) { const a = new CampusBuilder(new Mesher(false)), b = new CampusBuilder(new Mesher(false)); b.kit = true; a.add(x); b.add(x); expect(b.colliders).toEqual(a.colliders); expect(b.doors).toEqual(a.doors); }
   });
 });
 
@@ -68,4 +68,18 @@ describe('model validation (tools/landmarks/checks.ts)', async () => {
     ['collision covering only part of the building', 'colliders', (r) => r.getObjectByName('collision')!.scale.set(0.5, 1, 0.5)],
   ];
   for (const [what, check, breakIt] of cases) it(`catches ${what}`, async () => { const r = await fresh(); breakIt(r); expect(fails(checkModel(r, lib, { version: MODEL_VERSION }))).toContain(check); });
+});
+
+describe('Campus Center model file (public/models/campus-center.glb)', async () => {
+  const { checkModel } = await import('../tools/landmarks/checks');
+  const root = (await load('public/models/campus-center.glb')).children[0];
+  it('passes every model check and names the photo it is based on, with its date', () => {
+    const r = checkModel(root, cc, { version: MODEL_VERSION }); expect(r.issues.filter((i) => i.level === 'error')).toEqual([]);
+    expect(root.userData.id).toBe(cc.id); expect(root.userData.evidence).toMatch(/campuscenter_rainbow_20181128\.jpg \(2018-11-28\)/); expect(root.userData.evidence).toMatch(/estimated/);
+  });
+  it('draws the photographed greenhouse as glass with bars, not flat dark panels', () => {
+    let glass = 0, bars = 0; root.getObjectByName('LOD0')!.traverse((x) => { const me = x as THREE.Mesh; if (!me.isMesh) return; const n = (me.material as THREE.Material).name; if (n === 'glass') glass += tris(me); if (n === 'plain' && me.name.includes('detail')) bars += tris(me); });
+    expect(glass).toBeGreaterThan(20); expect(bars).toBeGreaterThan(glass * 10);
+  });
+  it('only the photographed front gets the heavy detail: LOD1 stays light', () => { expect(tris(root.getObjectByName('LOD1')!)).toBeLessThan(4000); expect(tris(root.getObjectByName('LOD0')!)).toBeLessThan(45000); });
 });

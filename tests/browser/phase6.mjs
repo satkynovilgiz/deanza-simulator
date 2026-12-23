@@ -19,6 +19,21 @@ const hit = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(s
   return t === e || e.contains(t) ? 'ok' : `blocked by ${t?.id || t?.className || t?.tagName}`; }, sel);
 const overflow = (p) => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth);
 const sections = {
+  /** landmark models, ground and street changes of Tasks 04 and 05, in the built app */
+  async surroundings() {
+    const p = await open('?test=1');
+    const st = await p.evaluate(() => { let s = null; __sim.root.traverse((o) => { if (o.name === 'streets') s = o.userData; }); return s; });
+    ok('streets are drawn, with divided roads paired', st && st.roads > 30 && st.paired > 200, JSON.stringify(st));
+    ok('contact shade lies under the surveyed trees', await p.evaluate(() => { let n = 0; __sim.root.traverse((o) => { if (o.name === 'contact-shade') n = Math.max(n, o.count); }); return n === __sim.forest.items.length; }));
+    await p.fill('#q', 'parking structure'); await p.press('#q', 'Enter'); await p.waitForSelector('#place:not([hidden])');
+    const note = await p.textContent('#place .parking-note').catch(() => '');
+    ok('a parking card says the map has no live space, permit or rate data', /does not show free spaces, permits or rates/.test(note ?? ''), note);
+    await p.fill('#q', 'library'); await p.press('#q', 'Enter'); await p.waitForTimeout(300); ok('other places carry no parking note', !(await p.$('#place .parking-note')));
+    // walk to the Campus Center: its model must load, replace the procedural building and stay error free
+    await p.evaluate(() => __sim.walk()); await p.waitForFunction(() => __sim.mode === 'play', null, { timeout: 60000 }); await p.evaluate(() => __sim.player.place(38, 12, 0));
+    ok('the Campus Center model loads near it', await p.waitForFunction(() => __sim.models.list.some((e) => e.o.name === 'Campus Center' && e.model), null, { timeout: 30000 }).then(() => true, () => false));
+    ok('surroundings: no errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
+  },
   /** touch gestures on the map and in walking, dispatched as real touch events */
   async touch() {
     const p = await open('?test=1', { viewport: { width: 390, height: 844 }, ...PHONE }), rest = () => p.waitForFunction(() => __sim.idle && !__sim.orbit.flying, null, { timeout: 30000 }), cur = () => p.evaluate(() => ({ ...__sim.orbit.cur }));

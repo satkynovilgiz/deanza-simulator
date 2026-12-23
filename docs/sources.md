@@ -12,7 +12,7 @@ Local frame: 1 unit = 1 m, +X east, −Z north, transverse Mercator centred on 3
 | College campus map PDF, rev 05/25 (user file; linked from https://www.deanza.edu/maps-and-tours/) | 05/2025 | building names and codes | Schematic, not used for geometry |
 | `Dehartlearningcenter.jpg` (user file) | unknown | Library front: six bays, slats, steps, lettering, lamps | Old; current signs and furniture may differ |
 | `De_Anza_College_1_2018-08-12.jpg` (user file) | 2018-08-12 | quad, fountain, flagpole, Administration front, paving | One viewpoint |
-| `campuscenter_rainbow_20181128.jpg` (user file) | 2018-11-28 | Campus Center greenhouse front | Partial view |
+| `campuscenter_rainbow_20181128.jpg` (user file) | 2018-11-28 | Campus Center greenhouse front; since Phase 6 also the detailed Campus Center model (`models/campus-center.glb`, see docs/landmarks/phase6-landmarks.md) | Partial view; arcade and entrance positions not fixed by it |
 | `campus-aerial.jpg`, `DAC_Aerial-2.jpg` (user files) | unknown | roof shapes, layout check | Unknown date |
 
 Not inspected: the college's virtual tour page and any other campus simulator. `deanza.edu` refused automated fetches.
@@ -45,3 +45,14 @@ Not inspected: the college's virtual tour page and any other campus simulator. `
 - Vehicle dimensions: typical ranges for US compact cars, sedans, SUVs, pickups, minivans and electric cars, not any one model. No brands, badges or plates.
 - Sun position: the existing `sunDirection()` astronomical approximation at the campus origin; Pacific time and daylight saving from the browser's time zone data.
 - Streets outside the campus: OpenStreetMap centrelines at the data's road-class widths (15, 13, 11, 9 m), draped on the lidar terrain. Widths are not surveyed; the gutter, double yellow centre line and lane dashes are illustrative, since lane counts and markings are not in the data. Highway 85 stays as the NAIP aerial photo.
+
+## Phase 6: streets, ground and planting (what is mapped and what is illustrative)
+- Street centrelines: OpenStreetMap. Widths: road-class defaults, not surveyed. Divided roads (one OSM line per direction) are detected
+  from the data (a parallel street within the two half-widths plus 2 m) and drawn as one-way halves: no yellow centre line, no gutter
+  where the halves overlap. This removes doubled and conflicting markings; it does not make the lane layout surveyed.
+- Crosswalks: drawn where two differently named streets of at least 11 m class width meet. Illustrative: crossing positions, signals
+  and markings are not in the data.
+- Parking: no live availability, permits or rates are shown, and parking cards say so. Accessible parking is not placed, because no
+  verified locations are in the project (search answers that honestly).
+- Ground: per-slab concrete variation, soil at bed edges, and close-up grass detail are procedural shading of the mapped surfaces.
+  Contact shade sits only under surveyed trees and placed shrubs; nothing new is scattered.

@@ -3,7 +3,7 @@ import { fine, Frame, Mesher } from './mesher';
 import { hash, pointInPoly, rng, type Building, type P2 } from './data';
 import roofs from '../../data/overrides/roofs.json';
 import { capRadius, landmarkOverride, type LandmarkOverride } from './landmarks';
-import { barrelRoof, curtainWall, handrail, pier, rooftopUnit, slatScreen } from './kit';
+import { barrelRoof, curtainWall, handrail, pier, rooftopUnit, slatScreen, slopedGlazing, timberFascia, wallLight } from './kit';
 
 /** roof colour measured from the NAIP aerial (tools/build_context.py) */
 const ROOF: Record<string, string> = roofs, roofColour = (id: string, fallback: number) => {
@@ -90,9 +90,11 @@ export class CampusBuilder {
   arcade(b: Building, k: Building['modules'][0], r: () => number) {
     const f = Frame.edge(this.m, k.a, k.b), L = Math.hypot(k.b[0] - k.a[0], k.b[1] - k.a[1]), d = k.d, z = b.floor, sl = (k.ridge - k.eave) / d, lib = b.landmark === 'library';
     const east = f.uy > 0.95, north = f.ux < -0.95, front = lib && east && L > 20, tall = k.eave - z > 5, zt = (y: number) => k.eave + sl * y;
+    // the Campus Center's south front is the one photographed (2018): its model gets the detailed tile roof, the other sides stay light
+    const ccFront = b.landmark === 'campus-center' && f.ux > 0.95 && L > 15;
     // tiles
-    const ov = 0.42, len = (y: number) => (Math.hypot(1, sl) * (y + ov)) / 2.4, n0 = 0.12, kit = this.kit && front;
-    if (kit) barrelRoof(f, 0, L, -ov, d, (y) => zt(y) + n0); else {
+    const ov = 0.42, len = (y: number) => (Math.hypot(1, sl) * (y + ov)) / 2.4, n0 = 0.12, kit = this.kit && front, tiles = this.kit && (front || ccFront);
+    if (tiles) barrelRoof(f, 0, L, -ov, d, (y) => zt(y) + n0); else {
     f.quad('tile', [0, -ov, zt(-ov) + n0], [L, -ov, zt(-ov) + n0], [L, d, zt(d) + n0], [0, d, zt(d) + n0], 0xffffff, [[0, 0], [L / 2.4, 0], [L / 2.4, len(d)], [0, len(d)]]);
     f.quad('plain', [L, -ov, zt(-ov)], [0, -ov, zt(-ov)], [0, d, zt(d)], [L, d, zt(d)], 0x5a3a2c); f.quad('plain', [0, -ov, zt(-ov) - 0.1], [L, -ov, zt(-ov) - 0.1], [L, -ov, zt(-ov) + 0.1], [0, -ov, zt(-ov) + 0.1], DARK);
     fine(this.m, () => { for (let x = 0.15; x < L - 0.1; x += 0.3) { // barrel ends give the eave its scalloped edge
@@ -164,7 +166,14 @@ export class CampusBuilder {
     for (let i = 0; i <= n; i++) {
       const x = x0 + i * bay, end = i === 0 || i === n, p: [number, number][] = [[y - 0.1, z - 0.4], [0.2, z - 0.4], [0.2, z + hi + 0.2], [y - 0.1, z + lo + 0.2]]; if (end) f.profile('stucco', p, x - 0.2, x + 0.2); else f.profile('stucco', [[y - 0.1, z - 0.4], [y + 0.35, z - 0.4], [y + 0.35, z + lo + 0.34], [y - 0.1, z + lo + 0.2]], x - 0.18, x + 0.18);
       if (end) for (const [cy, hw, h] of [[-3.2, 0.42, 1.7], [-1.6, 0.48, 2.5]]) this.archWindow(f, x + (i ? 0.2 : -0.2), cy, hw, z + 0.7, z + h, i ? 1 : -1);
-      if (i < n) {
+      if (this.kit && !end) wallLight(f, x, y - 0.1, z + 1.75); // photo: a small lamp on each glazing pier, at about door-head height
+      if (i < n && this.kit) {
+        // the same bay from kit parts (photo, 2018-11-28): clerestory in a reveal, battened fascia, sloped glass with raised bars and a mid rail
+        const a = x + 0.18, c = x + bay - 0.18; f.box('stucco', a, c, y, y + 0.2, z - 0.4, z + 0.85);
+        curtainWall(f, a, c, y + 0.14, z + 0.85, z + lo - 0.35, { cols: 3, depth: 0.12 }); timberFascia(f, a, c, y - 0.06, z + lo - 0.35, z + lo + 0.05);
+        slopedGlazing(f, x + 0.18, x + bay - 0.18, y, z + lo + 0.1, 0, z + hi, 3);
+        const t = 0.45; fine(this.m, () => f.box('plain', x + 0.18, x + bay - 0.18, y * (1 - t) - 0.05, y * (1 - t) + 0.05, z + lo + 0.12 + (hi - lo) * t, z + lo + 0.2 + (hi - lo) * t, 0x46484a));
+      } else if (i < n) {
         const a = x + 0.18, c = x + bay - 0.18; f.box('stucco', a, c, y, y + 0.2, z - 0.4, z + 0.85); this.glazing(f, a, c, y + 0.06, z + 0.85, z + lo - 0.35, { cols: 3, trim: null }); f.box('plain', a, c, y - 0.06, y + 0.15, z + lo - 0.35, z + lo + 0.05, WOOD, { bottom: true });
         f.quad('glass', [x, y, z + lo + 0.1], [x + bay, y, z + lo + 0.1], [x + bay, 0, z + hi], [x, 0, z + hi]); for (let j = 0; j <= 3; j++) { const q = x + (bay * j) / 3; f.quad('plain', [q - 0.04, y - 0.1, z + lo + 0.13], [q + 0.04, y - 0.1, z + lo + 0.13], [q + 0.04, 0, z + hi + 0.05], [q - 0.04, 0, z + hi + 0.05], j % 3 ? 0x4d4a48 : 0x3a2a24); }
         const t = 0.45; f.quad('plain', [x, y * (1 - t), z + lo + 0.12 + (hi - lo) * t], [x + bay, y * (1 - t), z + lo + 0.12 + (hi - lo) * t], [x + bay, 0, z + hi + 0.04], [x, 0, z + hi + 0.04], 0x55585c);

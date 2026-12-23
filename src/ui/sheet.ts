@@ -11,12 +11,14 @@ export const PHONE = '(max-width: 720px) and (min-height: 501px)';
 const viewH = () => window.visualViewport?.height ?? innerHeight;
 /** --vvh: the visible height in px, which shrinks while the on-screen keyboard is open, so lists can stay above it */
 const vvh = () => document.documentElement.style.setProperty('--vvh', `${Math.round(viewH())}px`);
-vvh(); window.visualViewport?.addEventListener('resize', vvh); addEventListener('resize', vvh);
+/** started by the first sheet, not on import, so modules that import this one (Find My Class) still load where there is no DOM, e.g. unit tests */
+let tracking = false;
+const track = () => { if (tracking) return; tracking = true; vvh(); window.visualViewport?.addEventListener('resize', vvh); addEventListener('resize', vvh); };
 
 export class Sheet {
   state: SheetState = 'half'; px = 0; private handle: HTMLButtonElement; private mq = matchMedia(PHONE); private drag: { y: number; h: number; t: number; moved: boolean; id: number } | null = null;
   /** `changed` runs after the sheet settles at a new height (not during a drag) */
-  constructor(private el: HTMLElement, private cssVar: string, private changed: (px: number, state: SheetState) => void = () => {}) {
+  constructor(private el: HTMLElement, private cssVar: string, private changed: (px: number, state: SheetState) => void = () => {}) { track();
     const h = (this.handle = document.createElement('button')); h.type = 'button'; h.className = 'sheet-handle';
     h.onclick = () => { if (this.drag?.moved) return; this.set(this.state === 'full' ? 'half' : ORDER[ORDER.indexOf(this.state) + 1]); };
     h.onkeydown = (e) => { const i = ORDER.indexOf(this.state); if (e.key === 'ArrowUp' && i < 2) this.set(ORDER[i + 1]); else if (e.key === 'ArrowDown' && i > 0) this.set(ORDER[i - 1]); else return; e.preventDefault(); };
