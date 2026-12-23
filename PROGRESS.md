@@ -1,6 +1,23 @@
 # De Anza Simulator: progress
 
-Last updated 2026-12-15. Spec: `DE-ANZA-SIMULATOR.md`. Phase 4 details: `docs/phase-4-realism.md`. Phase 3: `docs/visual-quality.md`.
+Last updated 2026-12-22. Spec: `DE-ANZA-SIMULATOR.md`. Phase 4 details: `docs/phase-4-realism.md`. Phase 3: `docs/visual-quality.md`.
+
+## Phase 6 checklist (started 2026-12-22, branch `phase-6-production`)
+Statuses: Completed · Partially completed · Blocked · Not started. Details: `docs/phase-6-report.md`.
+Baseline at 479c349: typecheck, lint and build clean; 103 unit tests in 13 files (one physics test times out at 5 s only when all files run in parallel on this laptop; it passes alone); JavaScript 5,225.63 kB, 1,927.06 kB gzip, one chunk.
+
+| # | Task | Status | Notes |
+|---|---|---|---|
+| 1 | Confirmed bugs | In progress | Schedule import: reproduced 9 problems, fixed with whole-file validation and one atomic save |
+| 2 | Performance and loading | Not started | |
+| 3 | Mobile and tablet | Not started | |
+| 4 | Architectural landmarks | Not started | |
+| 5 | Environmental realism | Not started | |
+| 6 | Map design system | Not started | |
+| 7 | Classroom navigation | Not started | |
+| 8 | Find My Class and calendar | Not started | |
+| 9 | Offline and PWA | Not started | |
+| 10 | QA and release docs | Not started | |
 
 ## Phase 5 checklist (started 2026-12-17)
 Statuses: Completed · Partially completed · Blocked · Not started · Not verified. Details: `docs/phase-5-report.md`.

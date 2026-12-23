@@ -1,6 +1,6 @@
 import type { Place } from '../nav';
 import type { Located } from '../rooms';
-import { clock12, DAY_NAMES, DAY_SHORT, fit, legs, nextClass, Schedule, walkMinutes, WALK_SPEED, whenText, type ClassEntry } from '../schedule';
+import { clock12, type ImportResult, DAY_NAMES, DAY_SHORT, fit, legs, nextClass, Schedule, walkMinutes, WALK_SPEED, whenText, type ClassEntry } from '../schedule';
 
 /** what the panel needs from the map; the panel itself knows nothing about 3D */
 export interface ClassHost {
@@ -24,7 +24,7 @@ const CONF = { room: ['Room placed', 'ok'], building: ['Building only', 'warn'],
 export class ClassesPanel {
   root = document.getElementById('classes')!; open = false; private view: 'today' | 'week' = 'today'; private editing: ClassEntry | null | 'new' = null; private speed: number;
   constructor(public sched: Schedule, private host: ClassHost, private now = () => new Date()) {
-    this.speed = +(localStorage.getItem(SKEY) ?? WALK_SPEED) || WALK_SPEED;
+    let saved: string | null = null; try { saved = localStorage.getItem(SKEY); } catch { /* storage blocked */ } this.speed = +(saved ?? WALK_SPEED) || WALK_SPEED;
     document.getElementById('classbtn')!.onclick = () => this.toggle(true);
     this.root.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (this.editing) { this.editing = null; this.render(); } else this.toggle(false); } });
   }
@@ -46,11 +46,11 @@ export class ClassesPanel {
     else for (const w of this.sched.week()) { list.append(el('h3', '', w.name)); this.dayList(list, w.items); }
     r.append(list);
     const foot = el('div', 'foot'), lab = el('label', '', 'Walking speed '), sel = el('select'); for (const [t, v] of SPEEDS) { const o = el('option', '', t); o.value = String(v); o.selected = Math.abs(v - this.speed) < 0.01; sel.append(o); }
-    sel.onchange = () => { this.speed = +sel.value; localStorage.setItem(SKEY, sel.value); this.render(); }; lab.append(sel);
+    sel.onchange = () => { this.speed = +sel.value; try { localStorage.setItem(SKEY, sel.value); } catch { /* kept for this visit */ } this.render(); }; lab.append(sel);
     // move a schedule between browsers as a file; nothing is uploaded
     const files = el('div', 'acts'), ex = btn('Save to file', 'small'), im = btn('Load from file', 'small'), pick = el('input'); pick.type = 'file'; pick.accept = '.json,application/json'; pick.hidden = true;
     ex.disabled = !this.sched.items.length; ex.onclick = () => { const a = el('a'), url = URL.createObjectURL(new Blob([this.sched.exportText()], { type: 'application/json' })); a.href = url; a.download = 'de-anza-schedule.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); this.say('Schedule saved to a file.'); };
-    im.onclick = () => pick.click(); pick.onchange = async () => { const f = pick.files?.[0]; if (!f) return; try { const r = this.sched.importText(await f.text()); this.render(); this.say(`${r.added} class${r.added === 1 ? '' : 'es'} added${r.skipped ? `, ${r.skipped} skipped (already there or incomplete)` : ''}.`); } catch (x) { this.say((x as Error).message); } };
+    im.onclick = () => pick.click(); pick.onchange = async () => { const f = pick.files?.[0]; if (!f) return; pick.value = ''; try { const msg = importSummary(this.sched.importText(await f.text())); this.render(); this.say(msg); } catch (x) { this.say((x as Error).message); } };
     files.append(ex, im, pick); foot.append(files);
     foot.append(lab, el('p', 'fine', 'Saved only in this browser; nothing is uploaded. Walking times are estimates from mapped path length and the speed above, not measured times, and end at the building entrance.')); r.append(foot);
   }
@@ -99,4 +99,13 @@ export class ClassesPanel {
   }
   /** short status for screen readers and sighted users */
   private say(t: string) { let s = this.root.querySelector<HTMLElement>('.status'); if (!s) { s = el('p', 'status'); s.setAttribute('role', 'status'); this.root.append(s); } s.textContent = t; }
+}
+
+/** "2 classes added. 1 already in your schedule. 1 could not be read (Class 3: Enter a start time.)." */
+export function importSummary(r: ImportResult): string {
+  const n = (k: number, one: string, many = one + 'es') => `${k} ${k === 1 ? one : many}`, parts = [`${n(r.added, 'class')} added.`];
+  if (r.duplicates) parts.push(`${n(r.duplicates, 'class was', 'classes were')} already in your schedule.`);
+  if (r.invalid) parts.push(`${n(r.invalid, 'entry', 'entries')} could not be read${r.problems.length ? ` (${r.problems.join(' ')})` : ''}.`);
+  if (r.added && !r.saved) parts.push('This browser could not store them, so they last only until you close this page.');
+  return parts.join(' ');
 }
