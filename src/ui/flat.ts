@@ -14,5 +14,12 @@ export function startFlat(m: Manifest, start: { e: number; n: number }, notice: 
   });
   for (const id of ['#c-north', '#c-tilt', '#c-time']) $(id).hidden = true; $('#c-in').onclick = () => { map.zoom(1.4); map.draw(); }; $('#c-out').onclick = () => { map.zoom(1 / 1.4); map.draw(); }; $('#c-home').onclick = home;
   $('#explore').hidden = $('#credit').hidden = false; $('#load').hidden = true; $('#credits').onclick = () => $<HTMLDialogElement>('#dlg-credits').showModal(); $('#dlg-credits .close').onclick = () => $<HTMLDialogElement>('#dlg-credits').close();
-  const h = $('#hint'); h.textContent = notice; h.classList.add('on'); setTimeout(() => h.classList.remove('on'), 9000); home(); return { nav, map, ui };
+  showNotice(notice); home(); return { nav, map, ui };
+}
+
+/** The fallback notice is announced once (role=status) and stays up to six seconds, or until the first tap, click or key press,
+ *  whichever is sooner, so it never sits over the search results or a place card while someone is using them. */
+export function showNotice(text: string, ms = 6000) {
+  const h = $('#hint'), done = () => { h.classList.remove('on'); clearTimeout(t); for (const k of ['pointerdown', 'keydown'] as const) removeEventListener(k, done, true); };
+  h.textContent = text; h.classList.add('on'); const t = setTimeout(done, ms); for (const k of ['pointerdown', 'keydown'] as const) addEventListener(k, done, { capture: true, passive: true });
 }

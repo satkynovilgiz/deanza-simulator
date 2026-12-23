@@ -59,6 +59,8 @@ const OVERVIEW: Pose = { x: 40, z: 105, dist: 1000, az: 0.5, tilt: 0.86 };
 const TIME_KEYS = Object.keys(TIME_NAMES) as TimeKey[];
 type Mode = 'map' | 'enter' | 'play' | 'leave';
 class NoWebGL extends Error {}
+/** asks a scratch canvas first, so a browser without WebGL 2 goes straight to the flat map without renderer errors in the console */
+const hasWebGL2 = () => { try { const g = document.createElement('canvas').getContext('webgl2'); g?.getExtension('WEBGL_lose_context')?.loseContext(); return !!g; } catch { return false; } };
 
 async function fetchOk(u: string) { const r = await fetch(BASE + u).catch(() => null); if (!r || !r.ok) throw new Error(`Could not load ${u}`); return r; }
 async function bitmap(u: string) { const b = await createImageBitmap(await (await fetchOk(u)).blob(), { colorSpaceConversion: 'none' }), c = document.createElement('canvas'); c.width = b.width; c.height = b.height; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0); return { c, d: g.getImageData(0, 0, b.width, b.height) }; }
@@ -66,7 +68,7 @@ async function bitmap(u: string) { const b = await createImageBitmap(await (awai
 async function boot() {
   const bar = $<HTMLElement>('#bar i'), txt = $('#loadtext'); let done = 0; const total = 8 + TEX_FILES.length, tick = () => { done++; bar.style.width = `${Math.min(100, (done / total) * 100)}%`; };
   const canvas = $<HTMLCanvasElement>('#view'); let r: THREE.WebGLRenderer;
-  try { if (params.has('2d')) throw new Error('2D map requested'); r = new THREE.WebGLRenderer({ canvas, antialias: Q[S.quality].aa, powerPreference: 'high-performance' }); } catch { throw new NoWebGL(); }
+  try { if (params.has('2d')) throw new Error('2D map requested'); if (!hasWebGL2()) throw new Error('no WebGL 2'); r = new THREE.WebGLRenderer({ canvas, antialias: Q[S.quality].aa, powerPreference: 'high-performance' }); } catch { throw new NoWebGL(); }
   let q: (typeof Q)[Quality] = Q[S.quality]; const AA = q.aa, DENS = q.dens; r.setPixelRatio(Math.min(devicePixelRatio, q.dpr)); /* reading each shader's log on first use blocks until the driver finishes it (up to a second when walking starts); development builds still check */ r.debug.checkShaderErrors = import.meta.env.DEV; r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; r.info.autoReset = false;
   const aniso = Math.min(8, r.capabilities.getMaxAnisotropy()), seen = <T>(x: T) => { tick(); return x; };
   const [raw, hb, s1, s2, tex] = await Promise.all([fetchOk('world/campus.json').then((x) => x.json()).then(seen), fetchOk('world/height.bin').then((x) => x.arrayBuffer()).then(seen), bitmap('world/surf1.webp').then(seen), bitmap('world/surf2.webp').then(seen), loadTextures(BASE, aniso, tick)]);
