@@ -8,6 +8,8 @@ export interface ClassEntry {
   mode?: ClassMode;
   /** optional term dates, campus calendar days as YYYY-MM-DD: the class meets only from `from` to `until`, both included */
   from?: string; until?: string;
+  /** campus dates the class does not meet (holidays, cancelled meetings), YYYY-MM-DD, sorted */
+  except?: string[];
 }
 export type ClassMode = 'online' | 'hybrid';
 export const MODES: Record<ClassMode, string> = { online: 'Online', hybrid: 'Hybrid' };
@@ -33,7 +35,7 @@ export const roomKey = (r: string) => normRoom(r).replace(/[\s-]/g, '');
 export const normDays = (d: unknown) => (Array.isArray(d) ? [...new Set(d.filter((x): x is number => Number.isInteger(x) && x >= 0 && x < 7))].sort((a, b) => a - b) : []);
 
 /** limits for one file and for the whole schedule */
-export const LIMITS = { fileBytes: 512 * 1024, fileClasses: 100, total: 200, course: 40, room: 16, notes: 200 } as const;
+export const LIMITS = { fileBytes: 512 * 1024, fileClasses: 100, total: 200, course: 40, room: 16, notes: 200, except: 60 } as const;
 export const EXPORT_VERSION = 1;
 
 /** checks an entry before saving; returns problems in plain words */
@@ -50,6 +52,7 @@ export function validate(e: Partial<ClassEntry>): string[] {
   if (e.from !== undefined && !isDate(e.from)) out.push('The first day of the term is not a date.');
   if (e.until !== undefined && !isDate(e.until)) out.push('The last day of the term is not a date.');
   if (e.from && e.until && isDate(e.from) && isDate(e.until) && e.from > e.until) out.push('The term ends before it starts.');
+  if (e.except !== undefined && (!Array.isArray(e.except) || e.except.length > LIMITS.except || !e.except.every(isDate))) out.push(`The dates without class must be a list of up to ${LIMITS.except} dates.`);
   return out;
 }
 
@@ -66,18 +69,20 @@ export function normalize(raw: unknown): { entry: Draft; problems: [] } | { entr
   for (const k of ['course', 'room', 'building', 'start', 'end', 'notes', 'mode', 'from', 'until'] as const) if (r[k] != null && typeof r[k] !== 'string') bad.push(`The ${k} is not text.`);
   const mode = typeof r.mode === 'string' ? r.mode.trim().toLowerCase() : ''; if (mode && mode !== 'online' && mode !== 'hybrid' && mode !== 'in-person' && mode !== 'in person') bad.push(`The class mode "${String(r.mode).slice(0, 20)}" is not online, hybrid or in person.`);
   if (r.days != null && !Array.isArray(r.days)) bad.push('The days are not a list.');
+  if (r.except != null && !Array.isArray(r.except)) bad.push('The dates without class are not a list.');
   if (bad.length) return { entry: null, problems: bad };
   const building = typeof r.building === 'string' && /^[\w-]{1,64}$/.test(r.building.trim()) ? r.building.trim() : undefined;
   const e: Draft = {
     course: squash((r.course as string | undefined) ?? '').slice(0, LIMITS.course), room: normRoom(r.room).slice(0, LIMITS.room), days: normDays(r.days), start: normTime(r.start),
     ...(building ? { building } : {}), ...(typeof r.end === 'string' && r.end.trim() ? { end: normTime(r.end) } : {}), ...(typeof r.notes === 'string' && r.notes.trim() ? { notes: r.notes.trim().slice(0, LIMITS.notes) } : {}),
     ...(mode === 'online' || mode === 'hybrid' ? { mode } : {}), ...(typeof r.from === 'string' && r.from.trim() ? { from: r.from.trim() } : {}), ...(typeof r.until === 'string' && r.until.trim() ? { until: r.until.trim() } : {}),
+    ...(Array.isArray(r.except) && r.except.length ? { except: [...new Set(r.except.map((x) => (typeof x === 'string' ? x.trim() : String(x))))].sort() } : {}),
   };
   const problems = validate(e); return problems.length ? { entry: null, problems } : { entry: e, problems: [] };
 }
 /** What makes two classes the same: course, room, building, days, start and end after normalising. Notes are left out on purpose:
  *  an imported copy that differs only in its notes is a duplicate, and the notes already saved are kept. */
-export const classKey = (e: Draft) => [squash(e.course).toUpperCase(), roomKey(e.room), e.building ?? '', normDays(e.days).join(','), normTime(e.start), e.end ? normTime(e.end) : '', ...(e.mode || e.from || e.until ? [e.mode ?? '', e.from ?? '', e.until ?? ''] : [])].join('|');
+export const classKey = (e: Draft) => [squash(e.course).toUpperCase(), roomKey(e.room), e.building ?? '', normDays(e.days).join(','), normTime(e.start), e.end ? normTime(e.end) : '', ...(e.mode || e.from || e.until ? [e.mode ?? '', e.from ?? '', e.until ?? ''] : []), ...(e.except?.length ? [e.except.join(',')] : [])].join('|');
 
 export interface ImportResult { added: number; /** already in the schedule, or repeated in the file */ duplicates: number; /** entries with missing or broken fields */ invalid: number;
   /** false when the browser could not store the change; the classes then last only for this visit */ saved: boolean; /** up to five problems in plain words, with the entry number */ problems: string[] }
@@ -121,6 +126,12 @@ export class Schedule {
     if (d!.version !== undefined && d!.version !== EXPORT_VERSION) fail(`This schedule file is version ${String(d!.version)}; this map reads version ${EXPORT_VERSION}. Nothing was changed.`);
     const list = d!.classes as unknown[];
     if (list.length > LIMITS.fileClasses) fail(`This file has ${list.length} classes; a file can hold up to ${LIMITS.fileClasses}. Nothing was changed.`);
+    return this.addMany(list);
+  }
+  /** Adds many classes at once (a schedule file, a calendar import): every entry is checked first, duplicates are skipped, and
+   *  nothing is saved unless the whole set fits. Throws, changing nothing, when the total would pass LIMITS.total. */
+  addMany(list: unknown[]): ImportResult {
+    const fail = (m: string): never => { throw new Error(m); };
     const have = new Set(this.items.map(classKey)), add: ClassEntry[] = [], problems: string[] = []; let duplicates = 0, invalid = 0;
     list.forEach((raw, i) => {
       const n = normalize(raw); if (!n.entry) { invalid++; if (problems.length < 5) problems.push(`Class ${i + 1}: ${n.problems.join(' ')}`); return; }
@@ -135,6 +146,13 @@ export class Schedule {
   week() { return DAY_NAMES.map((name, d) => ({ d, name, items: this.day(d) })).filter((x) => x.items.length); }
 }
 
+/** two classes meet at the same time on some day: a shared weekday, overlapping times (a class without an end counts as one minute)
+ *  and overlapping terms */
+export function overlaps(a: Pick<ClassEntry, 'days' | 'start' | 'end' | 'from' | 'until'>, b: Pick<ClassEntry, 'days' | 'start' | 'end' | 'from' | 'until'>) {
+  if (!a.days.some((d) => b.days.includes(d))) return false; const span = (e: typeof a) => [minutes(e.start), e.end ? minutes(e.end) : minutes(e.start) + 1];
+  const [a0, a1] = span(a), [b0, b1] = span(b); if (!(a0 < b1 && b0 < a1)) return false;
+  return (!a.until || !b.from || b.from <= a.until) && (!b.until || !a.from || a.from <= b.until);
+}
 export interface Leg { from: ClassEntry; to: ClassEntry; /** free minutes between the end of one and the start of the next; null when the first has no end time */ gap: number | null }
 /** consecutive classes on one day, for passing-period checks */
 export const legs = (day: ClassEntry[]): Leg[] => day.slice(1).map((to, i) => { const from = day[i]; return { from, to, gap: from.end ? minutes(to.start) - minutes(from.end) : null }; });
@@ -157,7 +175,7 @@ export function campusTime(now: Date): { day: number; min: number; date: string 
 /** calendar date `k` days after `date` (YYYY-MM-DD) */
 export const addDays = (date: string, k: number) => new Date(Date.parse(`${date}T12:00:00Z`) + k * 864e5).toISOString().slice(0, 10);
 /** does the class meet on campus date `date` (term dates permitting)? */
-export const inTerm = (e: Pick<ClassEntry, 'from' | 'until'>, date: string) => (!e.from || date >= e.from) && (!e.until || date <= e.until);
+export const inTerm = (e: Pick<ClassEntry, 'from' | 'until' | 'except'>, date: string) => (!e.from || date >= e.from) && (!e.until || date <= e.until) && !e.except?.includes(date);
 /** when this device's clock is not on campus time: a short note saying so, or null */
 export function zoneNote(now: Date, deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone): string | null {
   const c = campusTime(now), dev = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes()), camp = Date.parse(`${c.date}T00:00:00Z`) + c.min * 6e4, diff = Math.round((dev - camp) / 36e5 * 2) / 2;

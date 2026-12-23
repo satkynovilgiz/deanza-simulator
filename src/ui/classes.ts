@@ -1,7 +1,8 @@
 import type { Place } from '../nav';
 import type { Located } from '../rooms';
 import { Sheet } from './sheet';
-import { campusTime, clock12, currentClasses, type ImportResult, DAY_NAMES, DAY_SHORT, fit, legs, minutes, MODES, nextClass, overnightHint, Schedule, walkMinutes, WALK_SPEED, whenText, zoneNote, type ClassEntry, type ClassMode } from '../schedule';
+import { readIcs, writeIcs, type IcsRead } from '../ics';
+import { campusTime, clock12, currentClasses, overlaps, type ImportResult, DAY_NAMES, DAY_SHORT, fit, legs, minutes, MODES, nextClass, overnightHint, Schedule, walkMinutes, WALK_SPEED, whenText, zoneNote, type ClassEntry, type ClassMode } from '../schedule';
 
 /** what the panel needs from the map; the panel itself knows nothing about 3D */
 export interface ClassHost {
@@ -28,11 +29,11 @@ const termText = (e: ClassEntry) => (e.from && e.until ? `${shortDate(e.from)} t
  * preview a class on foot. Schedules stay in this browser. Walking times are estimates and are always labelled so.
  */
 export class ClassesPanel {
-  root = document.getElementById('classes')!; open = false; private sheet = new Sheet(this.root, '--classes-h'); private view: 'today' | 'week' = 'today'; private editing: ClassEntry | null | 'new' = null; private speed: number;
+  root = document.getElementById('classes')!; open = false; private sheet = new Sheet(this.root, '--classes-h'); private view: 'today' | 'week' = 'today'; private editing: ClassEntry | null | 'new' = null; private pending: { read: IcsRead; keep: boolean[] } | null = null; private speed: number;
   constructor(public sched: Schedule, private host: ClassHost, private now = () => new Date()) {
     let saved: string | null = null; try { saved = localStorage.getItem(SKEY); } catch { /* storage blocked */ } this.speed = +(saved ?? WALK_SPEED) || WALK_SPEED;
     document.getElementById('classbtn')!.onclick = () => this.toggle(true);
-    this.root.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (this.editing) { this.editing = null; this.render(); } else this.toggle(false); } });
+    this.root.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (this.editing || this.pending) { this.editing = null; this.pending = null; this.render(); } else this.toggle(false); } });
   }
   toggle(on: boolean) { this.open = on; this.root.hidden = !on; if (!on) this.sheet.set('half'); document.body.classList.toggle('classing', on); this.host.toggled(on); if (on) { this.render(); (this.root.querySelector('h2') as HTMLElement | null)?.focus(); } else document.getElementById('classbtn')?.focus(); }
   private place(e: ClassEntry) { return e.mode === 'online' ? { place: null, confidence: 'unknown' as const, how: 'none' as const, message: 'Online class: no campus room, so no walking route.' } : this.host.locate(e.room, this.host.buildings.find((b) => b.id === e.building) ?? null); }
@@ -41,6 +42,7 @@ export class ClassesPanel {
     const r = this.root; r.replaceChildren();
     const head = el('header'), h = el('h2', '', 'Find My Class'); h.id = 'classes-h'; h.tabIndex = -1; const x = btn('Close', 'close', 'Close Find My Class'); x.onclick = () => this.toggle(false); head.append(h, x); r.append(head);
     if (this.editing) { r.append(this.form(this.editing === 'new' ? null : this.editing)); return; }
+    if (this.pending) { r.append(this.preview(this.pending)); return; }
     const tabs = el('div', 'tabs'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Show');
     for (const [k, t] of [['today', 'Today'], ['week', 'Week']] as const) { const b = btn(t); b.setAttribute('aria-pressed', String(this.view === k)); b.onclick = () => { this.view = k; this.render(); }; tabs.append(b); }
     const add = btn('Add class', 'primary'); add.onclick = () => { this.editing = 'new'; this.render(); }; tabs.append(add); r.append(tabs);
@@ -57,10 +59,11 @@ export class ClassesPanel {
     const foot = el('div', 'foot'), lab = el('label', '', 'Walking speed '), sel = el('select'); for (const [t, v] of SPEEDS) { const o = el('option', '', t); o.value = String(v); o.selected = Math.abs(v - this.speed) < 0.01; sel.append(o); }
     sel.onchange = () => { this.speed = +sel.value; try { localStorage.setItem(SKEY, sel.value); } catch { /* kept for this visit */ } this.render(); }; lab.append(sel);
     // move a schedule between browsers as a file; nothing is uploaded
-    const files = el('div', 'acts'), ex = btn('Save to file', 'small'), im = btn('Load from file', 'small'), pick = el('input'); pick.type = 'file'; pick.accept = '.json,application/json'; pick.hidden = true;
+    const files = el('div', 'acts'), ex = btn('Save to file', 'small'), im = btn('Load from file', 'small'), pick = el('input'); pick.type = 'file'; pick.accept = '.json,.ics,application/json,text/calendar'; pick.hidden = true;
     ex.disabled = !this.sched.items.length; ex.onclick = () => { const a = el('a'), url = URL.createObjectURL(new Blob([this.sched.exportText()], { type: 'application/json' })); a.href = url; a.download = 'de-anza-schedule.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); this.say('Schedule saved to a file.'); };
-    im.onclick = () => pick.click(); pick.onchange = async () => { const f = pick.files?.[0]; if (!f) return; pick.value = ''; try { const msg = importSummary(this.sched.importText(await f.text())); this.render(); this.say(msg); } catch (x) { this.say((x as Error).message); } };
-    files.append(ex, im, pick); foot.append(files);
+    im.onclick = () => pick.click(); pick.onchange = async () => { const f = pick.files?.[0]; if (!f) return; pick.value = ''; const text = await f.text().catch(() => ''); if (/\.ics$/i.test(f.name) || /^\s*BEGIN:VCALENDAR/i.test(text)) { try { const read = readIcs(text); this.pending = { read, keep: read.classes.map((c) => !this.sched.duplicateOf(c)) }; this.render(); } catch (x) { this.say((x as Error).message); } return; } try { const msg = importSummary(this.sched.importText(text)); this.render(); this.say(msg); } catch (x) { this.say((x as Error).message); } };
+    const ic = btn('Calendar file (.ics)', 'small', 'Save as a calendar file (.ics)'); ic.disabled = !this.sched.items.length; ic.onclick = () => { const a = el('a'), url = URL.createObjectURL(new Blob([writeIcs(this.sched.items, this.now())], { type: 'text/calendar' })); a.href = url; a.download = 'de-anza-classes.ics'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); this.say('Calendar file saved. Weekly classes are in campus time (Pacific).'); };
+    files.append(ex, ic, im, pick); foot.append(files);
     foot.append(lab, el('p', 'fine', 'Times are campus time (Pacific). Saved only in this browser; nothing is uploaded. Walking times are estimates from mapped path length and the speed above, not measured times, and end at the building entrance.')); r.append(foot);
   }
   /** Week at a glance: one column per day (Monday to Friday, and weekend days that have classes), course colours, overlaps side
@@ -77,6 +80,27 @@ export class ClassesPanel {
       g.append(col);
     }
     return g;
+  }
+  /** What a calendar file would add, before anything changes: each class with its days, times, place and term, already-saved
+   *  classes unticked, overlaps named, and every skipped event with its reason. Nothing is stored until "Add". */
+  private preview(pd: { read: IcsRead; keep: boolean[] }) {
+    const { read, keep } = pd, v = el('div', 'icsprev'), cls = read.classes, n = keep.filter(Boolean).length;
+    v.append(el('h3', '', `From your calendar: ${cls.length} ${cls.length === 1 ? 'class' : 'classes'}`), el('p', 'fine', `${read.events} ${read.events === 1 ? 'event' : 'events'} read in this browser; nothing is uploaded. Times are converted to campus time (Pacific).`));
+    const ul = el('ul', 'icslist');
+    cls.forEach((c, i) => {
+      const li = el('li'), lab = el('label', 'check'), box = el('input'), dup = this.sched.duplicateOf(c); box.type = 'checkbox'; box.checked = keep[i]; box.disabled = !!dup; box.onchange = () => { keep[i] = box.checked; this.render(); };
+      const when = `${c.days.map((d) => DAY_SHORT[d]).join(' ')} · ${clock12(c.start)}${c.end ? `–${clock12(c.end)}` : ''}`, term = termText({ ...c, id: '' }).replace(/([A-Z][a-z]{2}) (\d)/g, '$1\u00a0$2'), where = c.mode === 'online' ? 'Online' : c.room || 'No room';
+      lab.append(box, el('strong', '', c.course)); li.append(lab, el('span', 'when', `${when} · ${where}${c.mode === 'hybrid' ? ' · Hybrid' : ''}${term ? ` · ${term}` : ''}${c.except?.length ? ` · ${c.except.length} ${c.except.length === 1 ? 'date' : 'dates'} without class` : ''}`));
+      if (dup) li.append(el('span', 'conf warn', 'Already in your schedule'));
+      const clash = [...this.sched.items, ...cls.filter((o, k) => k !== i && keep[k])].filter((o) => o !== c && overlaps(c, o)); if (clash.length && keep[i]) li.append(el('span', 'conf bad', `Overlaps ${clash.slice(0, 2).map((o) => o.course).join(', ')}${clash.length > 2 ? '…' : ''}`));
+      ul.append(li);
+    });
+    if (cls.length) v.append(ul); else v.append(el('p', 'empty', 'No weekly classes were found in this file.'));
+    if (read.skipped.length) { const d = el('details', 'skipped'), sl = el('ul'); d.open = read.skipped.length <= 3; d.append(el('summary', '', `${read.skipped.length} ${read.skipped.length === 1 ? 'event is' : 'events are'} not imported`)); for (const k of read.skipped) sl.append(el('li', '', `${k.title}: ${k.reason}.`)); d.append(sl); v.append(d); }
+    const acts = el('div', 'acts'), go = btn(n ? `Add ${n} ${n === 1 ? 'class' : 'classes'}` : 'Nothing to add', 'primary'), no = btn('Cancel'); go.disabled = !n; acts.append(go, no); v.append(acts);
+    go.onclick = () => { try { const res = this.sched.addMany(cls.filter((_, i) => keep[i])); this.pending = null; this.view = 'week'; this.render(); this.say(importSummary(res)); } catch (x) { this.say((x as Error).message); } };
+    no.onclick = () => { this.pending = null; this.render(); this.say('Calendar import cancelled. Nothing was changed.'); };
+    return v;
   }
   private dayList(list: HTMLElement, items: ClassEntry[]) {
     const ls = legs(items);

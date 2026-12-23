@@ -19,6 +19,51 @@ const hit = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(s
   return t === e || e.contains(t) ? 'ok' : `blocked by ${t?.id || t?.className || t?.tagName}`; }, sel);
 const overflow = (p) => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth);
 const sections = {
+  /** .ics import (preview, duplicates, conflicts, skipped events, cancel, add) and export, all in the browser; JSON still loads */
+  async calendar() {
+    const ICS = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//test//EN',
+      'BEGIN:VEVENT', 'UID:1', 'SUMMARY:PHYS 4B', 'DTSTART;TZID=America/Los_Angeles:20261214T173000', 'DTEND;TZID=America/Los_Angeles:20261214T184500', 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270325T235959Z', 'EXDATE;TZID=America/Los_Angeles:20270118T173000', 'LOCATION:Room S35\\, De Anza College', 'END:VEVENT',
+      'BEGIN:VEVENT', 'UID:2', 'SUMMARY:CHEM 1A', 'DTSTART:20261215T190000Z', 'DTEND:20261215T201500Z', 'RRULE:FREQ=WEEKLY;BYDAY=TU,TH;COUNT=20', 'LOCATION:SC1102', 'END:VEVENT',
+      'BEGIN:VEVENT', 'UID:3', 'SUMMARY:HIST 17A', 'DTSTART;TZID=America/Los_Angeles:20261214T180000', 'DURATION:PT1H', 'RRULE:FREQ=WEEKLY;BYDAY=MO', 'LOCATION:Zoom', 'END:VEVENT',
+      'BEGIN:VEVENT', 'UID:4', 'SUMMARY:Winter break', 'DTSTART;VALUE=DATE:20261221', 'END:VEVENT',
+      'BEGIN:VEVENT', 'UID:5', 'SUMMARY:Study group', 'DTSTART:20261214T173000', 'RRULE:FREQ=WEEKLY;INTERVAL=2', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    const p = await open('?test=1'); await p.clock.setFixedTime(new Date('2026-12-14T09:00:00-08:00'));
+    const saved = [{ id: 'x', course: 'PHYS 4B', room: 'S35', days: [1, 3], start: '17:30', end: '18:45', from: '2026-12-14', until: '2027-03-25', except: ['2027-01-18'] }];
+    await p.evaluate((c) => localStorage.setItem('deanza.schedule.v1', JSON.stringify(c)), saved); await p.reload(); await p.waitForFunction(() => window.__sim, null, { timeout: 120000 });
+    const requests = []; p.on('request', (r) => { if (!r.url().startsWith('http://localhost')) requests.push(r.url()); });
+    await p.click('#classbtn'); await p.waitForSelector('#classes:not([hidden])');
+    await p.setInputFiles('#classes .foot input[type=file]', { name: 'classes.ics', mimeType: 'text/calendar', buffer: Buffer.from(ICS) }); await p.waitForSelector('#classes .icsprev');
+    const rows = await p.$$eval('#classes .icslist li', (l) => l.map((x) => ({ t: x.querySelector('strong').textContent, when: x.querySelector('.when').textContent, on: x.querySelector('input').checked, off: x.querySelector('input').disabled, chips: [...x.querySelectorAll('.conf')].map((c) => c.textContent) })));
+    ok('the preview lists every class it found, in campus time', rows.length === 3 && rows[1].when.startsWith('Tue Thu · 11:00 AM–12:15 PM · SC1102') && rows[0].when.includes('1 date without class'), JSON.stringify(rows));
+    ok('a class already saved is shown, unticked and locked', rows[0].t === 'PHYS 4B' && !rows[0].on && rows[0].off && rows[0].chips.includes('Already in your schedule'));
+    ok('an online class is read from its location', rows[2].when.includes('Online'));
+    ok('a class that overlaps a saved one is named', rows[2].chips.some((c) => c === 'Overlaps PHYS 4B'), JSON.stringify(rows[2].chips));
+    await p.screenshot({ path: `${OUT}/calendar-preview.png` });
+    ok('preview text stays inside the panel', await p.$$eval('#classes .icslist .when', (l) => { const box = document.querySelector('#classes').getBoundingClientRect(); return l.every((x) => x.getBoundingClientRect().right <= box.right + 1 && x.scrollWidth <= x.clientWidth + 1); }));
+    const sk = await p.$$eval('#classes details.skipped li', (l) => l.map((x) => x.textContent));
+    ok('skipped events are listed with their reasons', sk.length === 2 && sk.some((x) => /Winter break: it is an all-day event/.test(x)) && sk.some((x) => /Study group: it repeats every 2 weeks/.test(x)), sk.join(' | '));
+    ok('nothing is stored before Add', (await p.evaluate(() => JSON.parse(localStorage.getItem('deanza.schedule.v1')).length)) === 1);
+    await p.click('#classes .icsprev .acts button:has-text("Cancel")'); ok('Cancel leaves the schedule as it was', (await p.evaluate(() => JSON.parse(localStorage.getItem('deanza.schedule.v1')).length)) === 1 && /Nothing was changed/.test(await p.textContent('#classes .status')));
+    await p.setInputFiles('#classes .foot input[type=file]', { name: 'classes.ics', mimeType: 'text/calendar', buffer: Buffer.from(ICS) }); await p.waitForSelector('#classes .icsprev');
+    await p.locator('#classes .icslist li', { hasText: 'HIST 17A' }).locator('input').uncheck(); ok('unticking a class updates the count', (await p.textContent('#classes .icsprev .primary')) === 'Add 1 class');
+    await p.click('#classes .icsprev .primary'); const st = await p.evaluate(() => JSON.parse(localStorage.getItem('deanza.schedule.v1')));
+    ok('Add stores only the ticked classes', st.length === 2 && st[1].course === 'CHEM 1A' && st[1].start === '11:00' && st[1].until === '2027-02-18' && /1 class added/.test(await p.textContent('#classes .status')), JSON.stringify(st[1]));
+    // export, and the file reads back
+    const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#classes .foot button:has-text("Calendar file (.ics)")')]); const out = `${OUT}/p6-classes.ics`; await dl.saveAs(out);
+    const text = (await import('node:fs')).readFileSync(out, 'utf8');
+    ok('the exported calendar is in campus time with weekly rules', dl.suggestedFilename() === 'de-anza-classes.ics' && text.includes('TZID:America/Los_Angeles') && text.includes('DTSTART;TZID=America/Los_Angeles:20261214T173000') && text.includes('RRULE:FREQ=WEEKLY;BYDAY=TU,TH') && text.includes('EXDATE;TZID=America/Los_Angeles:20270118T173000'));
+    await p.evaluate(() => { localStorage.removeItem('deanza.schedule.v1'); __sim.classes.sched.items = []; __sim.classes.render(); });
+    await p.setInputFiles('#classes .foot input[type=file]', out); await p.waitForSelector('#classes .icsprev'); await p.click('#classes .icsprev .primary');
+    ok('the exported file imports back to the same classes', (await p.evaluate(() => JSON.parse(localStorage.getItem('deanza.schedule.v1')).map((c) => `${c.course} ${c.days} ${c.start}-${c.end} ${c.until} ${c.except ?? ''}`).join(' | '))) === 'PHYS 4B 1,3 17:30-18:45 2027-03-25 2027-01-18 | CHEM 1A 2,4 11:00-12:15 2027-02-18 ');
+    // JSON files still load through the same button
+    const [jd] = await Promise.all([p.waitForEvent('download'), p.click('#classes .foot button:has-text("Save to file")')]); const jf = `${OUT}/p6-schedule.json`; await jd.saveAs(jf);
+    await p.evaluate(() => { localStorage.removeItem('deanza.schedule.v1'); __sim.classes.sched.items = []; __sim.classes.render(); });
+    await p.setInputFiles('#classes .foot input[type=file]', jf); await p.waitForFunction(() => __sim.classes.sched.items.length === 2, null, { timeout: 5000 }).then(() => ok('JSON schedule files still load', true), () => ok('JSON schedule files still load', false));
+    await p.setInputFiles('#classes .foot input[type=file]', { name: 'bad.ics', mimeType: 'text/calendar', buffer: Buffer.from('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Half') }); await p.waitForTimeout(300);
+    ok('a broken calendar shows a preview with nothing to add', (await p.textContent('#classes .icsprev .primary')) === 'Nothing to add'); await p.keyboard.press('Escape');
+    ok('calendar files are read locally: no requests leave the page', requests.length === 0, requests.join(' '));
+    ok('calendar: no errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
+  },
   /** Find My Class planning: campus time on a device in another zone, current and next class, week grid, online and hybrid
    *  classes, term dates, overnight hint, editing and deleting */
   async planning() {
