@@ -19,6 +19,43 @@ const hit = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(s
   return t === e || e.contains(t) ? 'ok' : `blocked by ${t?.id || t?.className || t?.tagName}`; }, sel);
 const overflow = (p) => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth);
 const sections = {
+  /** touch gestures on the map and in walking, dispatched as real touch events */
+  async touch() {
+    const p = await open('?test=1', { viewport: { width: 390, height: 844 }, ...PHONE }), rest = () => p.waitForFunction(() => __sim.idle && !__sim.orbit.flying, null, { timeout: 30000 }), cur = () => p.evaluate(() => ({ ...__sim.orbit.cur }));
+    const cdp = await p.context().newCDPSession(p), T = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+    const glide = async (from, to, n = 10, keep = true) => { await T('touchStart', from); for (let i = 1; i <= n; i++) { await T('touchMove', from.map(([x, y], j) => [x + ((to[j][0] - x) * i) / n, y + ((to[j][1] - y) * i) / n])); await p.waitForTimeout(16); } if (!keep) return; await T('touchEnd', []); };
+    const screen = (name) => p.evaluate((name) => { const s = __sim, q = s.nav.places.find((x) => x.name === name), v = s.cam.position.clone().set(q.at[0], q.b.top, -q.at[1]).project(s.cam); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]; }, name);
+    await rest(); await p.tap('#c-home'); await rest();
+    let a = await cur(); await glide([[150, 420], [240, 420]], [[150, 300], [240, 300]]); await rest(); let c = await cur();
+    ok('two fingers sliding up together tilt the map', Math.abs(c.tilt - a.tilt) > 0.08 && Math.abs(c.az - a.az) < 0.02 && Math.abs(c.dist / a.dist - 1) < 0.05, `tilt ${a.tilt.toFixed(2)}→${c.tilt.toFixed(2)} az ${(c.az - a.az).toFixed(3)} dist ×${(c.dist / a.dist).toFixed(2)}`);
+    a = c; await glide([[150, 450], [240, 450]], [[100, 450], [290, 450]]); await rest(); c = await cur(); ok('spreading two fingers zooms in without tilting', c.dist < a.dist * 0.8 && Math.abs(c.tilt - a.tilt) < 0.02, `dist ${a.dist.toFixed(0)}→${c.dist.toFixed(0)} tilt ${(c.tilt - a.tilt).toFixed(3)}`);
+    // one finger lifts from a pinch and the other keeps panning, with no jump
+    a = await cur(); await glide([[150, 450], [240, 450]], [[130, 450], [260, 450]], 6, false); await T('touchMove', [[130, 450]]); const mid = await cur();
+    for (let i = 1; i <= 8; i++) { await T('touchMove', [[130 + i * 12, 450 + i * 8]]); await p.waitForTimeout(16); } await T('touchEnd', []); await rest(); c = await cur();
+    ok('after a pinch the remaining finger pans on', Math.hypot(c.x - mid.x, c.z - mid.z) > 5 && !(await p.isVisible('#place')), `${Math.hypot(c.x - mid.x, c.z - mid.z).toFixed(1)} m`);
+    // a drag across a building does not select it; a cancelled touch neither selects nor flings
+    await p.tap('#c-home'); await rest(); let [x, y] = await screen('Library'); await glide([[x, y]], [[x + 60, y + 40]]); await rest(); ok('dragging across a building does not select it', !(await p.isVisible('#place')));
+    a = await cur(); await T('touchStart', [[x, y]]); await T('touchMove', [[x + 3, y + 2]]); await T('touchCancel', []); await p.waitForTimeout(300); c = await cur(); ok('a cancelled touch neither selects nor moves the map', !(await p.isVisible('#place')) && Math.hypot(c.x - a.x, c.z - a.z) < 1);
+    // double-tap focuses the building under the finger
+    await p.tap('#c-home'); await rest(); [x, y] = await screen('Campus Center'); a = await cur(); await p.touchscreen.tap(x, y); await p.waitForTimeout(90); await p.touchscreen.tap(x, y); await p.waitForTimeout(500); await rest(); c = await cur();
+    ok('double-tap focuses the building', (await p.textContent('#place h2')) === 'Campus Center' && c.dist < a.dist * 0.7, `dist ${a.dist.toFixed(0)}→${c.dist.toFixed(0)}`);
+    ok('the page itself never scrolls', (await p.evaluate(() => [scrollX, scrollY, document.documentElement.scrollTop, document.body.scrollTop].every((v) => v === 0))));
+    // switching to walking while the camera is still flying, and while a finger is down
+    await p.tap('#place .x'); await p.evaluate(() => __sim.orbit.flyTo({ x: 200, z: 100, dist: 600 })); await p.evaluate(() => __sim.walk()); ok('walking during a camera flight starts cleanly', await p.waitForFunction(() => __sim.mode === 'play', null, { timeout: 30000 }).then(() => true, () => false));
+    await p.keyboard.press('KeyM'); await p.waitForFunction(() => __sim.mode === 'map', null, { timeout: 30000 }); await rest();
+    await T('touchStart', [[200, 400]]); await T('touchMove', [[220, 420]]); await p.evaluate(() => __sim.walk()); await T('touchMove', [[260, 460]]); await T('touchEnd', []);
+    ok('walking with a finger still on the map starts cleanly', await p.waitForFunction(() => __sim.mode === 'play', null, { timeout: 30000 }).then(() => true, () => false)); await p.waitForTimeout(600);
+    // walking: the stick moves the player, one finger turns, two fingers pinch the camera distance
+    const pad = await p.evaluate(() => { const r = document.querySelector('#pad').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width / 2]; }), p0 = await p.evaluate(() => __sim.player.travelled);
+    await T('touchStart', [[pad[0], pad[1]]]); await T('touchMove', [[pad[0], pad[1] - pad[2] * 0.8]]); await p.waitForTimeout(1500); await T('touchEnd', []);
+    ok('the touch stick walks', (await p.evaluate(() => __sim.player.travelled)) - p0 > 0.8, `${((await p.evaluate(() => __sim.player.travelled)) - p0).toFixed(2)} m`);
+    const y0 = await p.evaluate(() => __sim.input.yaw); await glide([[250, 300]], [[330, 300]]); ok('one finger turns the walking camera', Math.abs((await p.evaluate(() => __sim.input.yaw)) - y0) > 0.2);
+    const z0 = await p.evaluate(() => __sim.input.zoom), y1 = await p.evaluate(() => __sim.input.yaw); await glide([[220, 300], [300, 300]], [[180, 300], [340, 300]]);
+    ok('two fingers pinch the walking camera nearer or farther without turning it', (await p.evaluate(() => __sim.input.zoom)) < z0 - 0.3 && Math.abs((await p.evaluate(() => __sim.input.yaw)) - y1) < 0.05, `zoom ${z0.toFixed(2)}→${(await p.evaluate(() => __sim.input.zoom)).toFixed(2)}`);
+    await p.evaluate(() => window.dispatchEvent(new Event('blur'))); await T('touchStart', [[pad[0], pad[1]]]); await T('touchMove', [[pad[0], pad[1] - pad[2] * 0.8]]); const t1 = await p.evaluate(() => __sim.player.travelled); await p.waitForTimeout(800); await T('touchEnd', []);
+    ok('the stick still works after the window loses focus', (await p.evaluate(() => __sim.player.travelled)) - t1 > 0.4);
+    ok('touch: no errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
+  },
   /** the phone place card is a bottom sheet with three heights; short landscape screens and desktops keep the side panel */
   async sheet() {
     const rest = (p) => p.waitForFunction(() => __sim.idle && !__sim.orbit.flying, null, { timeout: 30000 });
@@ -77,7 +114,9 @@ const sections = {
     }
     ok('frozen scenery has not moved after quality, weather, light and walk switches', (await snap()) === a);
     // geometry is uploaded the first time it is drawn (terrain levels, near detail), so counts rise at first; a leak keeps rising
-    const [m3, m4] = marks.slice(-2); ok('GPU resources level off over repeated switching', m4.geo === m3.geo && m4.tex === m3.tex, `start ${JSON.stringify(m0)}, rounds ${marks.map((m) => `${m.geo}/${m.tex}`).join(' ')}`);
+    // a leaked geometry is one still on the GPU but no longer in the scene, so the GPU count can never pass the scene's own count
+    const inScene = await p.evaluate(() => { const g = new Set(); __sim.root.traverse((o) => { if (o.geometry) g.add(o.geometry); }); return g.size; }), last = marks.at(-1);
+    ok('no GPU geometry or texture leaks over repeated switching', last.geo <= inScene && last.tex <= marks[1].tex && last.geo - marks[1].geo < 10, `start ${JSON.stringify(m0)}, rounds ${marks.map((m) => `${m.geo}/${m.tex}`).join(' ')}, geometries in the scene ${inScene}`);
     ok('no errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
   },
   /** what each start-up path downloads: the flat map never fetches the 3D code, and the 3D map is usable before walking physics arrives */

@@ -22,15 +22,18 @@ export function place(p: Pose, y: number, pos: THREE.Vector3, quat: THREE.Quater
   quat.setFromEuler(new THREE.Euler(p.tilt - Math.PI / 2, -p.az, 0, 'YXZ'));
 }
 
-/** Map camera: drag pans the ground under the pointer, wheel and pinch zoom to the pointer, right-drag or two fingers rotate and tilt. */
+/** Map camera: drag pans the ground under the pointer, wheel and pinch zoom to the pointer, right-drag rotates and tilts; two fingers
+ *  twist to rotate or slide up and down together to tilt; double-click or double-tap focuses. */
 export class OrbitCamera {
   cur: Pose; goal: Pose; pos = new THREE.Vector3(); quat = new THREE.Quaternion(); fov = 42; private y: number; private w = 1; private h = 1;
   private fly: { a: Pose; b: Pose; t: number; T: number; done?: () => void } | null = null; private keys = new Set<string>(); private ptr = new Map<number, { x: number; y: number; b: number }>(); private moved = 0; private downAt = 0; private many = false;
-  private vel = { x: 0, z: 0, t: 0 }; private two: { d: number; a: number; y: number; x: number } | null = null; private on = false; private jumped = false;
+  private vel = { x: 0, z: 0, t: 0 }; private two: { d: number; a: number; y: number; x: number; d0: number; a0: number; s: Map<number, { x: number; y: number }>; mode: 'tilt' | 'pinch' | null } | null = null; private on = false; private jumped = false;
+  /** last touch tap, for double-tap; `dblAt` stops the browser's own dblclick from repeating a double-tap */
+  private lastTap = { t: 0, x: 0, y: 0 }; private dblAt = 0; private touch = false;
   constructor(private el: HTMLElement, private o: OrbitOptions, start: Pose) { this.cur = { ...start }; this.goal = { ...start }; this.y = o.ground(start.x, start.z); place(this.cur, this.y, this.pos, this.quat); this.bind(); }
 
   get enabled() { return this.on; }
-  set enabled(v: boolean) { this.on = v; if (!v) { this.keys.clear(); this.ptr.clear(); this.two = null; } }
+  set enabled(v: boolean) { this.on = v; if (!v) { this.keys.clear(); this.ptr.clear(); this.two = null; this.vel = { x: 0, z: 0, t: 0 }; this.many = false; } }
   get flying() { return !!this.fly; }
   resize(w: number, h: number) { this.w = w; this.h = h; this.fov = w < h ? 56 : 42; }
 
@@ -75,34 +78,52 @@ export class OrbitCamera {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
       if (!this.on) return; this.o.onStart(); this.stop(); const p = xy(e); this.ptr.set(e.pointerId, { ...p, b: e.button === 2 || e.button === 1 || e.ctrlKey || e.shiftKey ? 2 : 0 }); try { el.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
-      if (this.ptr.size === 1) { this.moved = 0; this.many = false; this.downAt = performance.now(); } else this.many = true; this.two = null; this.vel = { x: 0, z: 0, t: 0 };
+      this.touch = e.pointerType === 'touch'; if (this.ptr.size === 1) { this.moved = 0; this.many = false; this.downAt = performance.now(); } else this.many = true; this.two = null; this.vel = { x: 0, z: 0, t: 0 };
     });
     el.addEventListener('pointermove', (e) => {
       if (!this.on) return; const p = this.ptr.get(e.pointerId), q = xy(e); if (!p) { if (e.pointerType !== 'touch') this.o.onHover(q.x, q.y); return; }
       const dx = q.x - p.x, dy = q.y - p.y; this.moved += Math.hypot(dx, dy); const pb = p.b;
       if (this.ptr.size === 1 && !this.many) {
-        if (this.moved < 4) return; // a click should not nudge the map
+        if (this.moved < (this.touch ? 8 : 4)) return; // a click or a tap should not nudge the map; fingers wobble more than a mouse
         if (pb === 2) this.rotateBy(dx * 0.006, -dy * 0.005);
         else { const a = this.hit(p.x, p.y), b = this.hit(q.x, q.y), x = a.x - b.x, z = a.z - b.z, n = performance.now(), dt = Math.max(8, n - this.vel.t) / 1000; this.goal.x += x; this.goal.z += z; this.limit(this.goal); this.vel = { x: this.vel.x * 0.5 + (x / dt) * 0.5, z: this.vel.z * 0.5 + (z / dt) * 0.5, t: n }; }
       }
       p.x = q.x; p.y = q.y;
       if (this.ptr.size === 2) {
         const [a, b] = [...this.ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y), an = Math.atan2(b.y - a.y, b.x - a.x), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-        if (this.two) {
-          const o = this.two, twist = wrap(an - o.a), k = o.d / Math.max(20, d), my1 = my - o.y, spread = Math.abs(a.y - b.y) < Math.abs(a.x - b.x) * 0.8; this.zoomBy(k, mx, my); this.rotateBy(-twist, spread && Math.abs(twist) < 0.03 && Math.abs(k - 1) < 0.03 ? -my1 * 0.006 : 0);
-          const g0 = this.hit(o.x, my), g1 = this.hit(mx, my); this.goal.x += g0.x - g1.x; this.goal.z += g0.z - g1.z; this.limit(this.goal);
+        // Two fingers: the gesture is classified once, after a little travel, and keeps that meaning until a finger lifts.
+        // Both fingers sliding the same way up or down tilts; anything else pinches (zoom to the midpoint), twists and pans.
+        if (!this.two) this.two = { d, a: an, x: mx, y: my, d0: d, a0: an, s: new Map([...this.ptr].map(([id, v]) => [id, { x: v.x, y: v.y }])), mode: null };
+        const o = this.two;
+        if (!o.mode) {
+          const mv = [...this.ptr].map(([id, v]) => { const s0 = o.s.get(id) ?? v; return { dx: v.x - s0.x, dy: v.y - s0.y }; }), len = mv.map((m) => Math.hypot(m.dx, m.dy));
+          // each finger reports its own move event, so wait until both have moved (or one has clearly moved alone) before deciding
+          if ((Math.min(...len) > 6 && Math.max(...len) > 10) || Math.max(...len) > 32) { const vert = mv.every((m) => Math.abs(m.dy) > Math.abs(m.dx) * 1.4) && Math.sign(mv[0].dy) === Math.sign(mv[1].dy), steady = Math.abs(d - o.d0) < Math.max(14, o.d0 * 0.12) && Math.abs(wrap(an - o.a0)) < 0.14; o.mode = vert && steady ? 'tilt' : 'pinch'; }
         }
-        this.two = { d, a: an, x: mx, y: my };
+        if (o.mode === 'tilt') this.rotateBy(0, -(my - o.y) * 0.006);
+        else if (o.mode === 'pinch') {
+          const twist = wrap(an - o.a), k = o.d / Math.max(20, d); this.zoomBy(k, mx, my); this.rotateBy(-twist, 0);
+          const g0 = this.hit(o.x, o.y), g1 = this.hit(mx, my); this.goal.x += g0.x - g1.x; this.goal.z += g0.z - g1.z; this.limit(this.goal);
+        }
+        o.d = d; o.a = an; o.x = mx; o.y = my;
       }
     });
     const up = (e: PointerEvent) => {
-      const p = this.ptr.get(e.pointerId); if (!p) return; this.ptr.delete(e.pointerId); this.two = null; if (!this.on || e.type !== 'pointerup') return;
-      if (!this.many && p.b === 0 && this.moved < 6 && performance.now() - this.downAt < 600) { const q = xy(e); this.o.onTap(q.x, q.y); }
+      const p = this.ptr.get(e.pointerId); if (!p) return; this.ptr.delete(e.pointerId); this.two = null;
+      // lifting one finger of a pinch hands the map to the other finger, which carries on panning from where it is
+      if (this.ptr.size === 1 && this.many) { this.many = false; this.moved = 99; this.vel = { x: 0, z: 0, t: 0 }; return; }
+      if (!this.on || e.type !== 'pointerup') return; // a cancelled touch never selects or flings
+      if (!this.many && p.b === 0 && this.moved < (this.touch ? 10 : 6) && performance.now() - this.downAt < 600) {
+        const q = xy(e), n = performance.now(), L = this.lastTap;
+        // a second tap close by within 320 ms is a double-tap: focus the building (or zoom in), as a double-click does
+        if (this.touch && n - L.t < 320 && Math.hypot(q.x - L.x, q.y - L.y) < 36) { this.lastTap.t = 0; this.dblAt = n; if (!this.o.onDouble?.(q.x, q.y)) { const h = this.hit(q.x, q.y); this.flyTo({ x: h.x, z: h.z, dist: this.goal.dist * 0.5 }); } return; }
+        this.lastTap = { t: n, x: q.x, y: q.y }; this.o.onTap(q.x, q.y);
+      }
       else if (!this.many && p.b === 0 && performance.now() - this.vel.t < 60 && !this.o.reducedMotion()) { const cap = this.goal.dist * 0.5, k = 0.16, L = Math.hypot(this.vel.x, this.vel.z) * k, s = L > cap ? cap / L : 1; this.goal.x += this.vel.x * k * s; this.goal.z += this.vel.z * k * s; this.limit(this.goal); }
     };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('pointerleave', () => this.on && !this.ptr.size && this.o.onHover(-1, -1));
     el.addEventListener('wheel', (e) => { if (!this.on) return; e.preventDefault(); this.o.onStart(); const p = xy(e), d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; if (e.shiftKey) this.rotateBy((d || e.deltaX) * 0.002, 0); else this.zoomBy(Math.exp(clamp(d, -240, 240) * (e.ctrlKey ? 0.008 : 0.0016)), p.x, p.y); }, { passive: false });
-    el.addEventListener('dblclick', (e) => { if (!this.on) return; const p = xy(e); if (this.o.onDouble?.(p.x, p.y)) return; const h = this.hit(p.x, p.y); this.flyTo({ x: h.x, z: h.z, dist: this.goal.dist * 0.5 }); });
+    el.addEventListener('dblclick', (e) => { if (!this.on || performance.now() - this.dblAt < 600) return; const p = xy(e); if (this.o.onDouble?.(p.x, p.y)) return; const h = this.hit(p.x, p.y); this.flyTo({ x: h.x, z: h.z, dist: this.goal.dist * 0.5 }); });
     window.addEventListener('keydown', (e) => { if (!this.on || e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) || document.querySelector('dialog[open]')) return; if (/^(Arrow|Key[WASDQE]$|Shift|Equal|Minus|Numpad(Add|Subtract))/.test(e.code)) { this.keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); } });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code)); window.addEventListener('blur', () => { this.keys.clear(); this.ptr.clear(); });
   }
