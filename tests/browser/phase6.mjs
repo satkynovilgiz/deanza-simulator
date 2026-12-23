@@ -19,6 +19,46 @@ const hit = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(s
   return t === e || e.contains(t) ? 'ok' : `blocked by ${t?.id || t?.className || t?.tagName}`; }, sel);
 const overflow = (p) => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth);
 const sections = {
+  /** Find My Class planning: campus time on a device in another zone, current and next class, week grid, online and hybrid
+   *  classes, term dates, overnight hint, editing and deleting */
+  async planning() {
+    const CLASSES = [
+      { id: 'a', course: 'PHYS 4B', room: 'S35', days: [1, 3], start: '17:30', end: '18:45', notes: 'Bring lab notebook' },
+      { id: 'b', course: 'PHYS 4B Lab', room: 'S17', days: [1], start: '18:40', end: '20:00' },
+      { id: 'c', course: 'HIST 17A', room: '', days: [1, 2], start: '19:00', end: '20:15', mode: 'online' },
+      { id: 'd', course: 'MATH 1C', room: 'S43', days: [2, 4], start: '09:30', end: '10:45', mode: 'hybrid', from: '2026-09-21', until: '2026-12-11' },
+    ];
+    // a phone set to Tokyo time; at the campus it is Monday 14 December 2026, 5:45 PM
+    const p = await open('?test=1', { timezoneId: 'Asia/Tokyo' }); await p.clock.setFixedTime(new Date('2026-12-14T17:45:00-08:00'));
+    await p.evaluate((c) => localStorage.setItem('deanza.schedule.v1', JSON.stringify(c)), CLASSES); await p.reload(); await p.waitForFunction(() => window.__sim, null, { timeout: 120000 });
+    await p.click('#classbtn'); await p.waitForSelector('#classes:not([hidden])');
+    ok('a device in another time zone is told times are campus time', /Asia\/Tokyo, 17 h ahead of the campus/.test(await p.textContent('#classes .zone')));
+    ok('today is the campus day (Monday), not the device day (Tuesday)', (await p.textContent('#classes .list h3')).includes('Monday'));
+    const now = await p.$$eval('#classes .next.now', (n) => n.map((x) => x.textContent));
+    ok('the class going on now shows minutes left', now.length === 1 && now[0].includes('PHYS 4B') && now[0].includes('60 min left'), now.join(' | '));
+    ok('the next class follows', /Next: PHYS 4B Lab in 55 min/.test(await p.textContent('#classes .next:not(.now)')));
+    const legs = await p.$$eval('#classes .leg', (n) => n.map((x) => x.textContent));
+    ok('overlapping classes are flagged', legs.some((l) => /overlap by 5 min/.test(l) && /Times overlap/.test(l)), legs.join(' | '));
+    ok('no walk is offered to or from an online class', legs.some((l) => /No walk: HIST 17A is online/.test(l)) && !(await p.$$eval('#classes .leg', (n) => n.some((x) => /HIST 17A/.test(x.textContent) && x.querySelector('button')))), legs.join(' | '));
+    ok('an online class has no Show or Walk there buttons', await p.evaluate(() => { const r = [...document.querySelectorAll('#classes article.cls')].find((a) => a.textContent.includes('HIST 17A')); return !!r && r.textContent.includes('Online') && ![...r.querySelectorAll('button')].some((b) => /Show|Walk/.test(b.textContent)); }));
+    ok('courses are colour-coded', await p.evaluate(() => { const c = [...document.querySelectorAll('#classes article.cls')].map((a) => getComputedStyle(a).borderLeftColor); return c.length >= 3 && new Set(c).size >= 2; }));
+    await p.click('#classes .tabs button:nth-child(2)');
+    const g = await p.evaluate(() => { const w = document.querySelector('#classes .week'); return w && { hidden: w.getAttribute('aria-hidden'), today: w.querySelector('.dh.today')?.textContent, blocks: w.querySelectorAll('.blk').length, now: !!w.querySelector('.col.today .nowline'), side: [...w.querySelectorAll('.col.today .blk')].map((b) => b.style.width) }; });
+    ok('the week grid marks today, the current time and every meeting', g && g.hidden === 'true' && g.today === 'Mon' && g.blocks === 7 && g.now, JSON.stringify(g));
+    ok('overlapping classes sit side by side in the grid', g.side.includes('50%'), JSON.stringify(g.side));
+    ok('the week list marks today and shows term dates and hybrid classes', await p.evaluate(() => !!document.querySelector('#classes h3.today .badge') && /Term: Sep 21 to Dec 11/.test(document.querySelector('#classes').textContent) && [...document.querySelectorAll('#classes .conf.mode')].some((x) => x.textContent === 'Hybrid')));
+    await p.screenshot({ path: `${OUT}/planning-week.png` });
+    // the add form: online hides the room, an end before the start explains midnight, editing and deleting
+    await p.click('#classes .tabs .primary'); await p.selectOption('#classes select[name=mode]', 'online');
+    ok('choosing Online hides the room and building', await p.evaluate(() => document.querySelector('#classes input[name=room]').closest('label').hidden && document.querySelector('#classes select[name=building]').closest('label').hidden));
+    const times = await p.$$('#classes .times input'); await times[0].fill('21:00'); await times[1].fill('01:00');
+    ok('an end time before the start explains classes past midnight', /past midnight/.test(await p.textContent('#classes .over')));
+    await p.fill('#classes input[name=course]', 'ENGL 1A'); await p.check('#classes .days input[value="5"]'); await times[1].fill('22:15'); await p.click('#classes .cform .primary');
+    ok('an online class saves without a room', /ENGL 1A saved/.test(await p.textContent('#classes .status')) && (await p.evaluate(() => JSON.parse(localStorage.getItem('deanza.schedule.v1')).find((c) => c.course === 'ENGL 1A')?.mode)) === 'online');
+    const del = p.locator('#classes article.cls', { hasText: 'ENGL 1A' }).locator('button', { hasText: 'Delete' }); await del.click(); await p.locator('#classes article.cls', { hasText: 'ENGL 1A' }).locator('button', { hasText: 'Confirm delete' }).click();
+    ok('deleting asks once, then removes the class', (await p.evaluate(() => JSON.parse(localStorage.getItem('deanza.schedule.v1')).some((c) => c.course === 'ENGL 1A'))) === false);
+    ok('planning: no errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
+  },
   /** multi-stop routes: build, reorder, remove, reverse, preview (animated only when asked, never with reduced motion), walk leg to leg, keep state across map and walk, 2D map, phone layout */
   async trip() {
     const add = async (p, q) => { await p.fill('#q', q); await p.press('#q', 'Enter'); await p.waitForSelector('#place:not([hidden])'); await p.evaluate(() => document.querySelector('#addstop').click()); await p.waitForTimeout(120); };

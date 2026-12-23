@@ -117,13 +117,13 @@ describe('next class', () => {
   const s = new Schedule(new Mem()); s.put(PHYS); s.put(LAB); // Monday 17:30, Wednesday 20:00
   const at = (iso: string) => { const n = nextClass(s, new Date(iso)); return n ? `${n.entry.course} ${whenText(n)}` : 'none'; };
   it('finds the next class and says when in plain words', () => {
-    expect(at('2026-12-14T16:45:00')).toBe('PHYS 4B in 45 min'); // Monday
-    expect(at('2026-12-14T17:35:00')).toBe('PHYS 4B now');
-    expect(at('2026-12-14T09:00:00')).toBe('PHYS 4B today at 5:30 PM');
-    expect(at('2026-12-14T19:00:00')).toBe('PHYS 4B Lab Wednesday at 8:00 PM');
-    expect(at('2026-12-16T21:00:00')).toBe('PHYS 4B Monday at 5:30 PM');
-    const one = new Schedule(new Mem()); one.put(PHYS); const n = nextClass(one, new Date('2026-12-14T18:00:00'))!; expect(whenText(n)).toBe('next Monday at 5:30 PM');
-    expect(at('2026-12-13T10:00:00')).toBe('PHYS 4B tomorrow at 5:30 PM'); // Sunday
+    expect(at('2026-12-14T16:45:00-08:00')).toBe('PHYS 4B in 45 min'); // Monday
+    expect(at('2026-12-14T17:35:00-08:00')).toBe('PHYS 4B now');
+    expect(at('2026-12-14T09:00:00-08:00')).toBe('PHYS 4B today at 5:30 PM');
+    expect(at('2026-12-14T19:00:00-08:00')).toBe('PHYS 4B Lab Wednesday at 8:00 PM');
+    expect(at('2026-12-16T21:00:00-08:00')).toBe('PHYS 4B Monday at 5:30 PM');
+    const one = new Schedule(new Mem()); one.put(PHYS); const n = nextClass(one, new Date('2026-12-14T18:00:00-08:00'))!; expect(whenText(n)).toBe('next Monday at 5:30 PM');
+    expect(at('2026-12-13T10:00:00-08:00')).toBe('PHYS 4B tomorrow at 5:30 PM'); // Sunday
     expect(nextClass(new Schedule(new Mem()), new Date())).toBeNull();
   });
 });

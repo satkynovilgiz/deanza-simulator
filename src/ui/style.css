@@ -8,6 +8,8 @@
   --note: #f4ecd8; --note-2: #fdf0d5; --note-ink: #6b4800; --note-line: #e3c47a;
   --danger: #8a1f1f; --danger-bg: #fbe1e1; --ok: #1d5e2f; --ok-bg: #dff3e4;
   --overlay: #1c2126e0; --map-bg: #b7cadb; --load-a: #a9c3da; --load-b: #dfe7ea;
+  /* course colours: stripes and block edges (3:1 against the panel); course text stays --ink on a light tint */
+  --course-0: #2668b0; --course-1: #b5452c; --course-2: #23804a; --course-3: #86489c; --course-4: #9a6b00; --course-5: #0f7a80; --course-6: #c2185b; --course-7: #5d6b7a; --now: #c8352b;
   --shadow-s: 0 1px 3px #0d1a2640; --shadow: 0 1px 2px #0d1a2633, 0 4px 18px #0d1a2626; --shadow-l: 0 2px 6px #0d1a2633, 0 8px 28px #0d1a2629;
   --r-s: 6px; --r: 10px; --r-l: 14px; --r-pill: 999px;
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px;
@@ -25,6 +27,7 @@
   --note: #3a3020; --note-2: #3a3020; --note-ink: #f1d79c; --note-line: #7d6631;
   --danger: #ffaaa6; --danger-bg: #3e2023; --ok: #9be0b0; --ok-bg: #1d3526;
   --overlay: #10161ce6; --map-bg: #2b3946; --load-a: #1d2a36; --load-b: #2c3640;
+  --course-0: #6ea8f0; --course-1: #f08a6c; --course-2: #63c48a; --course-3: #c79be0; --course-4: #e0b341; --course-5: #4fc3c9; --course-6: #f37aa6; --course-7: #a3b1bf; --now: #ff8a80;
   --shadow-s: 0 1px 3px #0009; --shadow: 0 1px 2px #0008, 0 4px 18px #0006; --shadow-l: 0 2px 6px #0009, 0 8px 28px #0007;
   color-scheme: dark;
 }
@@ -213,3 +216,15 @@ dialog { max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-ar
 #trip .sum { font-size: var(--fs-m); } #trip .sum p { margin: 2px 0; } #trip .acts { flex-wrap: wrap; } #trip .acts .icon-btn { flex: 0 0 44px; }
 #place .add-stop { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); width: 100%; margin-top: var(--sp-2); } #place .add-stop svg { width: 16px; height: 16px; } #place .add-stop[aria-pressed=true] { background: var(--selected); border-color: var(--blue); }
 #trip .toggle { display: none; min-height: 36px; padding: 0 10px; font-size: var(--fs-s); } @media (max-width: 720px), (max-height: 500px) { #trip .toggle { display: inline-flex; align-items: center; } #trip:not(.open) .body { display: none; } #trip { max-height: 38dvh; } #trip .acts { margin-bottom: 0; } }
+/* Find My Class: week grid, course colours, now and term */
+#classes .week { display: grid; grid-template-columns: 34px repeat(var(--cols), minmax(0, 1fr)); grid-template-rows: auto var(--h); gap: 0 2px; margin: var(--sp-2) 0 var(--sp-3); font-size: var(--fs-xs); }
+#classes .week .dh { text-align: center; font-weight: 600; color: var(--mut); padding: 2px 0 4px; } #classes .week .dh.today { color: var(--ink); text-decoration: underline 2px var(--now); text-underline-offset: 4px; }
+#classes .week .hours { position: relative; } #classes .week .hours span { position: absolute; right: 4px; transform: translateY(-50%); color: var(--mut); font-size: 10px; white-space: nowrap; }
+#classes .week .col { position: relative; background: var(--surface-2); border-radius: var(--r-s); } #classes .week .col.today { background: var(--selected); }
+#classes .week .blk { position: absolute; overflow: hidden; padding: 1px 3px; border-left: 3px solid var(--c); border-radius: 3px; background: color-mix(in srgb, var(--c) 16%, var(--surface)); color: var(--ink); line-height: 1.15; } #classes .week .blk.open { border-bottom: 1px dashed var(--c); }
+#classes .week .blk b { display: block; font-size: 10.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #classes .week .blk small { font-size: 10px; color: var(--mut); }
+#classes .week .nowline { position: absolute; left: -2px; right: -2px; height: 2px; background: var(--now); border-radius: 1px; }
+#classes article.cls { border-left: 4px solid var(--c, var(--line)); padding-left: var(--sp-3); } #classes .next.now { border-left: 4px solid var(--c); }
+#classes h3.today .badge { margin-left: var(--sp-2); padding: 0 7px; border-radius: var(--r-pill); background: var(--strong); color: var(--on-strong); font-size: 11px; font-weight: 600; vertical-align: 2px; }
+#classes .zone { margin: var(--sp-2) 0; padding: 6px 10px; border-radius: var(--r-s); background: var(--note); color: var(--note-ink); font-size: var(--fs-s); } #classes .term { margin: 2px 0; font-size: var(--fs-s); color: var(--mut); } #classes .conf.mode { background: var(--surface-2); color: var(--ink); }
+#classes fieldset.term { border: 1px solid var(--line); border-radius: var(--r-s); display: flex; gap: var(--sp-3); flex-wrap: wrap; } #classes .over:empty { display: none; } #classes .over { color: var(--danger); }

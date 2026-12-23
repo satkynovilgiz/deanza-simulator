@@ -21,6 +21,12 @@ describe('design tokens', () => {
   for (const [name, t] of [['light', light], ['dark', dark]] as const) {
     for (const [f, b, min] of PAIRS) it(`${name}: ${f} on ${b} has at least ${min}:1 contrast`, () => { expect(t[f], f).toMatch(/^#/); expect(t[b], b).toMatch(/^#/); expect(contrast(t[f], t[b])).toBeGreaterThanOrEqual(min); });
   }
+  // course colours are stripes and block edges (3:1, WCAG 1.4.11); course names are --ink on the block's 16 % tint (4.5:1)
+  const mix = (c: string, bg: string, k: number) => { const a = over(c, '#ffffff'), b = over(bg, '#ffffff'); return '#' + a.map((v, i) => Math.round((v * k + b[i] * (1 - k)) * 255).toString(16).padStart(2, '0')).join(''); };
+  for (const [name, t] of [['light', light], ['dark', dark]] as const) it(`${name}: course colours and the now line stand out, and course text is readable on its block`, () => {
+    for (let i = 0; i < 8; i++) { const c = t[`course-${i}`]; expect(c, `course-${i}`).toMatch(/^#/); expect(contrast(c, t.surface), `course-${i}`).toBeGreaterThanOrEqual(3); expect(contrast(t.ink, mix(c, t.surface, 0.16)), `ink on course-${i}`).toBeGreaterThanOrEqual(4.5); expect(contrast(t.mut, mix(c, t.surface, 0.16)), `mut on course-${i}`).toBeGreaterThanOrEqual(4.5); }
+    expect(contrast(t.now, t.surface)).toBeGreaterThanOrEqual(3); expect(contrast(t.now, t.selected)).toBeGreaterThanOrEqual(3);
+  });
   it('the dark theme changes colours only, never sizes or spacing', () => {
     const d = block(/^:root\[data-theme=dark\] \{([\s\S]*?)\n\}/m); for (const k of Object.keys(d)) expect(k).not.toMatch(/^(r|sp|fs)-|^r$|^dur|^ease|^top|^side/);
   });
