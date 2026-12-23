@@ -24,9 +24,17 @@ export class Terrain {
     if (u < 0 || v < 0 || u >= a.width || v >= a.height) return { grass: 0, bed: 1, asphalt: 0, court: 0, paver: 0, canopy: 0 };
     const i = (v * a.width + u) * 4, p = a.data, q = this.surf2.data; return { grass: p[i] / 255, bed: p[i + 1] / 255, asphalt: p[i + 2] / 255, court: q[i] / 255, paver: q[i + 1] / 255, canopy: q[i + 2] / 255 };
   }
-  build(mat: THREE.Material) {
+  /** Ground for walking and close map views: 54 m chunks, each a THREE.LOD that draws its full surface within `far` metres and the
+   *  coarse aerial-view grid beyond, where a 0.4 m height error is under a pixel. The renderer picks the level per chunk each frame
+   *  (with 10 % hysteresis so a chunk does not flicker at the boundary); deeper skirts on the coarse level hide the seam. */
+  build(mat: THREE.Material, far = 150) {
     const g = new THREE.Group(), S = 54;
-    for (let r = 0; r < this.rows - 1; r += S) for (let c = 0; c < this.cols - 1; c += S) g.add(this.chunk(c, r, Math.min(S, this.cols - 1 - c), Math.min(S, this.rows - 1 - r), mat));
+    for (let r = 0; r < this.rows - 1; r += S) for (let c = 0; c < this.cols - 1; c += S) {
+      const nc = Math.min(S, this.cols - 1 - c), nr = Math.min(S, this.rows - 1 - r), fine = this.chunk(c, r, nc, nr, mat), coarse = this.chunk(c, r, nc, nr, mat, true, 0.8);
+      const lod = new THREE.LOD(), cx = this.w + c + nc / 2, cz = -this.n + r + nr / 2, cy = this.h[(r + (nr >> 1)) * this.cols + c + (nc >> 1)];
+      for (const m of [fine, coarse]) { m.geometry.translate(-cx, -cy, -cz); m.geometry.computeBoundingSphere(); m.updateMatrix(); }
+      lod.position.set(cx, cy, cz); lod.addLevel(fine, 0, 0.1); lod.addLevel(coarse, far, 0.1); lod.updateMatrix(); lod.matrixAutoUpdate = false; lod.updateMatrixWorld(true); g.add(lod);
+    }
     return g;
   }
   /** one light mesh for views from the air; sits slightly low so painted markings stay on top */
@@ -35,7 +43,7 @@ export class Terrain {
     const g = mergeGeometries(l), m = new THREE.Mesh(g, mat); l.forEach((x) => x.dispose()); g.translate(0, -0.12, 0); m.receiveShadow = true; m.visible = false; return m;
   }
   /** picks the coarsest grid that stays within 4 cm of the 1 m surface; skirts hide T-junctions */
-  private chunk(c0: number, r0: number, nc: number, nr: number, mat: THREE.Material, light = false) {
+  private chunk(c0: number, r0: number, nc: number, nr: number, mat: THREE.Material, light = false, skirt = 0.3) {
     const H = (c: number, r: number) => this.h[r * this.cols + c]; let step = light ? 3 : 1;
     for (const s of light ? [18, 9, 6] : [18, 9, 6, 3, 2]) {
       if (nc % s || nr % s) continue; let worst = 0, sum = 0;
@@ -48,7 +56,7 @@ export class Terrain {
     for (let r = 0; r <= R; r++) for (let c = 0; c <= W; c++) push(c, r);
     for (let r = 0; r < R; r++) for (let c = 0; c < W; c++) { const i = r * (W + 1) + c; idx.push(i, i + W + 1, i + 1, i + 1, i + W + 1, i + W + 2); }
     const ring: [number, number][] = []; for (let c = 0; c < W; c++) ring.push([c, 0]); for (let r = 0; r < R; r++) ring.push([W, r]); for (let c = W; c > 0; c--) ring.push([c, R]); for (let r = R; r > 0; r--) ring.push([0, r]);
-    const s = pos.length / 3; ring.forEach(([c, r]) => push(c, r, -0.3)); ring.forEach(([c, r], i) => { const j = (i + 1) % ring.length, a = r * (W + 1) + c, b = ring[j][1] * (W + 1) + ring[j][0]; idx.push(a, b, s + i, b, s + j, s + i); });
+    const s = pos.length / 3; ring.forEach(([c, r]) => push(c, r, -skirt)); ring.forEach(([c, r], i) => { const j = (i + 1) % ring.length, a = r * (W + 1) + c, b = ring[j][1] * (W + 1) + ring[j][0]; idx.push(a, b, s + i, b, s + j, s + i); });
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setIndex(idx);
     const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.matrixAutoUpdate = false; return m;
   }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { sunDirection } from '../geo';
 import { glow, interior, weather } from './materials';
+const ORIGIN = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 
 /** Atmospheric perspective: on top of the linear fog that hides the far edge of the world, a faint exponential haze scaled to the fog range,
  *  so mid-distance buildings and trees lose a little contrast instead of staying crisp up to the fog line. The fog ramp is eased, so its start is not a visible line. */
@@ -121,9 +122,10 @@ export class Sky {
   /** near views fade into haze within a kilometre; the map view keeps the valley and the real hills visible */
   range(map: boolean, dist: number) { this.map = map; this.dist = dist; const f = this.scene.fog as THREE.Fog, k = WX[this.weather].fog; f.near = (map ? 500 + dist * 1.2 : 140) * k; f.far = (map ? 9500 + dist : 900) * Math.max(k * (map ? 0.8 : 1), map ? 0.07 : 0.2); /* fog: about 0.7 km from the air, 180 m on foot */ this.mat.uniforms.hills.value = map ? 0 : 1 - Math.min(1, WX[this.weather].grey * 1.3); }
   /** keeps the shadow window around the focus, snapped to texels; returns true when the map must be redrawn */
+  private fm = new THREE.Matrix4(); private fi = new THREE.Matrix4(); private fq = new THREE.Vector3();
   follow(p: THREE.Vector3, r: number, size: number) {
     const s = this.sun, c = s.shadow.camera; if (s.shadow.mapSize.x !== size) { s.shadow.mapSize.set(size, size); s.shadow.map?.dispose(); s.shadow.map = null; this.last.x = 1e9; } if (c.right !== r) { c.left = -r; c.right = r; c.top = r; c.bottom = -r; c.updateProjectionMatrix(); this.last.x = 1e9; }
-    const move = Math.max(3, r * 0.06); if (this.last.distanceToSquared(p) < move * move) return false; this.last.copy(p); const texel = (2 * r) / s.shadow.mapSize.x, back = Math.max(160, r * 1.7), m = new THREE.Matrix4().lookAt(this.dir, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)), q = p.clone().applyMatrix4(m.clone().invert()); q.x = Math.round(q.x / texel) * texel; q.y = Math.round(q.y / texel) * texel; q.applyMatrix4(m);
+    const move = Math.max(3, r * 0.06); if (this.last.distanceToSquared(p) < move * move) return false; this.last.copy(p); const texel = (2 * r) / s.shadow.mapSize.x, back = Math.max(160, r * 1.7), m = this.fm.lookAt(this.dir, ORIGIN, UP), q = this.fq.copy(p).applyMatrix4(this.fi.copy(m).invert()); q.x = Math.round(q.x / texel) * texel; q.y = Math.round(q.y / texel) * texel; q.applyMatrix4(m);
     s.target.position.copy(q); s.position.copy(q).addScaledVector(this.dir, back); c.far = back * 2; c.updateProjectionMatrix(); s.shadow.normalBias = Math.max(0.05, texel * 0.9); s.target.updateMatrixWorld(); s.updateMatrixWorld(); return true;
   }
 }

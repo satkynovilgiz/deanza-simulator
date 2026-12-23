@@ -43,6 +43,10 @@ describe('wayfinding', () => {
   it('never merges nodes on different levels without a mapped edge', () => { for (const [a, b, l] of m.nav.edges) { const d = Math.hypot(m.nav.nodes[a][0] - m.nav.nodes[b][0], m.nav.nodes[a][1] - m.nav.nodes[b][1]); expect(Math.abs(d - l)).toBeLessThan(0.6); } });
 });
 describe('movement', () => {
+  it('finds the ground at whole-metre coordinates, where rays used to slip between heightfield cells', () => {
+    const miss: string[] = []; for (let z = -2; z <= 16; z++) for (let x = -24; x <= -4; x++) if (ph.ground(x, 30, z, 80) === null) miss.push(`${x},${z}`);
+    expect(miss).toEqual([]); const p = make(); expect(p.place(-14, 8, Math.PI)).toBe(true);
+  });
   it('recovers when the player ends up below ground', () => { const p = make(); p.place(SPAWN.x, SPAWN.z, 0); p.pos.y -= 5; run(p, {}, 0.2); expect(p.pos.y).toBeGreaterThan(0); });
   it('spawns on clear ground', () => { const p = make(); expect(p.place(SPAWN.x, SPAWN.z, 0)).toBe(true); run(p, {}, 0.5); expect(Math.abs(p.pos.y - ter.at(p.pos.x, p.pos.z))).toBeLessThan(0.15); });
   it('walks at 1.5 m/s and runs at 4.5 m/s', () => { for (const [r, v] of [[false, 1.5], [true, 4.5]] as const) { const p = make(); p.place(SPAWN.x, SPAWN.z, 0); run(p, { y: 1, yaw: -1.9, run: r }, 1.2); expect(Math.hypot(p.vel.x, p.vel.z)).toBeCloseTo(v, 1); } });

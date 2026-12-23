@@ -19,6 +19,27 @@ const hit = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(s
   return t === e || e.contains(t) ? 'ok' : `blocked by ${t?.id || t?.className || t?.tagName}`; }, sel);
 const overflow = (p) => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth);
 const sections = {
+  /** scene upkeep: frozen scenery never moves, the terrain uses its coarse level far away, and repeated switching does not leak GPU resources */
+  async static() {
+    const p = await open('?test=1'); await p.waitForFunction(() => !!__sim.ph, null, { timeout: 60000 });
+    const snap = () => p.evaluate(() => __sim.frozen.map((g) => { let h = 0; g.traverse((o) => { for (const e of o.matrixWorld.elements) h = (h * 31 + Math.round(e * 1000)) | 0; }); return h; }).join());
+    const mem = () => p.evaluate(() => ({ geo: __sim.r.info.memory.geometries, tex: __sim.r.info.memory.textures }));
+    const a = await snap(), m0 = await mem();
+    const lod = () => p.evaluate(() => { const g = __sim.root.children.find((c) => c.children[0]?.isLOD); let near = 0, far = 0; g?.children.forEach((l) => (l.getCurrentLevel() ? far++ : near++)); return { near, far }; });
+    const marks = [];
+    for (let i = 0; i < 5; i++) {
+      for (const q of ['low', 'high', 'ultra', 'medium']) await p.evaluate((q) => __sim.setQuality(q), q);
+      for (const w of ['rain', 'fog', 'clear']) { await p.evaluate((w) => __sim.setWeather(w), w); await p.waitForTimeout(150); }
+      for (const h of [7, 20, 14]) { await p.evaluate((h) => __sim.setClock(h), h); await p.waitForTimeout(150); }
+      await p.evaluate(() => { __sim.player.place(15.4, -14.4, 0); __sim.walk(); }); await p.waitForFunction(() => __sim.mode === 'play', null, { timeout: 30000 }); if (!i) { await p.waitForTimeout(600); const l = await lod(); ok('walking: near terrain chunks are detailed, distant ones coarse', l.near > 0 && l.far > 0, JSON.stringify(l)); }
+      await p.keyboard.down('KeyW'); await p.waitForTimeout(1200); await p.keyboard.up('KeyW'); await p.keyboard.press('KeyM'); await p.waitForFunction(() => __sim.mode === 'map', null, { timeout: 30000 }); await p.waitForTimeout(400);
+      marks.push(await mem());
+    }
+    ok('frozen scenery has not moved after quality, weather, light and walk switches', (await snap()) === a);
+    // geometry is uploaded the first time it is drawn (terrain levels, near detail), so counts rise at first; a leak keeps rising
+    const [m3, m4] = marks.slice(-2); ok('GPU resources level off over repeated switching', m4.geo === m3.geo && m4.tex === m3.tex, `start ${JSON.stringify(m0)}, rounds ${marks.map((m) => `${m.geo}/${m.tex}`).join(' ')}`);
+    ok('no errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
+  },
   /** what each start-up path downloads: the flat map never fetches the 3D code, and the 3D map is usable before walking physics arrives */
   async loading() {
     const files = (p) => { const l = []; p.on('requestfinished', async (r) => { const u = r.url(); if (/\.(js|wasm)(\?|$)/.test(u)) { const z = (await r.sizes().catch(() => null))?.responseBodySize ?? 0; l.push({ u: u.replace(/.*\/assets\//, ''), z }); } }); return l; };
@@ -30,7 +51,7 @@ const sections = {
     await p.waitForFunction(() => window.__sim, null, { timeout: 120000 }); const tMap = Date.now() - t0, early = await p.evaluate(() => !!__sim.ph);
     await p.fill('#q', 'library'); await p.keyboard.press('Enter'); await p.click('#place .acts .primary'); ok('3D: directions work whether or not physics has arrived', /min walk/.test(await p.textContent('#place .route')), `physics ready at map start: ${early}`);
     await p.waitForFunction(() => !!__sim.ph, null, { timeout: 60000 }); const tPh = Date.now() - t0; ok('3D: walking physics loads after the map', l.some((x) => /^rapier_wasm3d_bg-.*\.wasm$/.test(x.u)), `map ${tMap} ms, physics ${tPh} ms`);
-    ok('3D: physics is fetched as a .wasm file, not inlined', !l.some((x) => /^rapier-/.test(x.u) && x.z > 400000), l.filter((x) => /rapier/.test(x.u)).map((x) => `${x.u} ${x.z}`).join(' '));
+    ok('3D: physics is fetched as a .wasm file, not inlined', !l.some((x) => x.u.startsWith('rapier-') && x.z > 400000), l.filter((x) => /rapier/.test(x.u)).map((x) => `${x.u} ${x.z}`).join(' '));
     await p.click('#walkhere'); ok('3D: Walk here works once physics is in', await p.waitForFunction(() => __sim.mode === 'play', null, { timeout: 30000 }).then(() => true, () => false)); await c.close();
     // walking requested before physics has arrived: the request waits, says so, then goes
     const c2 = await (await browser('gpu')).newContext({ viewport: { width: 1280, height: 720 } }), q = await c2.newPage(); let release; const gate = new Promise((f) => (release = f));

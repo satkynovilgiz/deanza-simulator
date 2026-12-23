@@ -41,9 +41,32 @@ One local run: map ready 9.0 s after navigation, physics ready 13.5 s (localhost
 Baseline, Medium, 1280×720, same laptop, measured on 2026-12-22 with `tests/browser/perf-map.mjs` and `tests/browser/perf.mjs`.
 The machine was slower than during Phase 5 (which recorded about 30 ms on the map), so compare only rows measured the same day.
 
-| View | Before |
-|---|---|
-| Map, whole campus turning | median 62.0 ms, p95 125.3 ms, 185 draw calls, 1.13 M triangles |
-| Map, quarter | median 60.9 ms, p95 95.6 ms, 167 calls, 1.24 M triangles |
-| Map, close | median 61.6 ms, p95 95.7 ms, 233 calls, 1.55 M triangles |
-| Walking | 70.7 ms (GPU wait 40.9 ms), 242 calls, 1.53 M triangles |
+| View | Before (479c349 / Task 01) | After Task 04 |
+|---|---|---|
+| Map, whole campus turning | median 62.0 ms, p95 125.3 ms, 185 calls, 1.13 M triangles | median 52.9 ms, p95 65.9 ms, 185 calls, 1.13 M triangles |
+| Map, quarter | median 60.9 ms, p95 95.6 ms, 167 calls, 1.24 M triangles | median 55.7 ms, p95 76.7 ms, 167 calls, 1.24 M triangles |
+| Map, close | median 61.6 ms, p95 95.7 ms, 233 calls, 1.55 M triangles | median 54.5 ms, p95 86.4 ms, 233 calls, 1.26 M triangles |
+| Walking at the spawn point | 70.7 ms (GPU wait 40.9 ms), 242 calls, 1.53 M triangles | 50.7 ms (GPU wait 25.6 ms), 242 calls, 1.20 M triangles |
+
+Rows measured back to back on the same afternoon; the whole-campus view draws the same triangles as before, so its change is mostly
+the CPU savings below plus run-to-run noise.
+
+## Scene upkeep (Phase 6, Task 04)
+
+Profiled in the browser with `renderer.info`, scene traversal and timed `updateMatrixWorld` calls:
+- **Near terrain was 1.46 M triangles in 255 chunks at full detail at any distance.** Each chunk is now a `THREE.LOD`: the detailed
+  surface within 150 m, the coarse aerial-view grid (height error under 0.4 m) beyond, 10 % hysteresis, deeper skirts on the coarse
+  level. Walking at the spawn point: 20 chunks detailed, 235 coarse.
+- **Matrices:** 1,134 objects; the scene root updated itself every frame, which marked every world matrix stale. Static scenery
+  (terrain, buildings, lots, fields, props, bicycles, forest, undergrowth, surroundings) now computes its matrices once, and the root
+  is frozen: `updateMatrixWorld` 1.0 ms → 0.25 ms per frame. `test:phase6 -- static` checks that frozen groups do not move.
+- **Allocations:** the sun's shadow-camera follow and the forest re-sort reuse their scratch matrices, vectors and frustum.
+- **Shadow pass while walking:** about 5.5 ms per redraw (40.9 ms without, 46.4 ms with, forced every frame). The 24 ms suggested by
+  the first profile was a warm-up artifact; shadow policy is unchanged.
+- **Leaks:** none found. Five rounds of quality presets, weather, lighting and Map/Walk: GPU geometries 468, 470, 474, 474, 474 and
+  textures 41 throughout (geometry is uploaded the first time it is drawn, so counts rise at first and then level off). JS heap
+  169.5 → 175.8 MB over the first rounds, then flat.
+
+Found on the way: `Physics.ground` missed along whole-metre lines beside the Library (246 misses in a 21 × 19 m sample), because a ray
+at an exact cell edge slips between heightfield cells. It now retries a few millimetres off the edge; a unit test covers the area.
+The same miss existed at 479c349; the bicycle browser test only passed because its `place(-14, 8)` call silently failed.

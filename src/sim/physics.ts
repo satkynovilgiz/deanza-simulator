@@ -40,7 +40,12 @@ export class Physics {
   cameraCast(o: THREE.Vector3, dir: THREE.Vector3, max: number) { const h = this.world.castShape(o, { x: 0, y: 0, z: 0, w: 1 }, dir, this.ball, 0.02, max, true, undefined, groups(G_BODY, G_WORLD)); return h ? Math.max(0, h.time_of_impact) : max; }
   free(foot: THREE.Vector3) { return !this.world.intersectionWithShape({ x: foot.x, y: foot.y + Physics.FOOT + 0.12, z: foot.z }, { x: 0, y: 0, z: 0, w: 1 }, this.probe, undefined, groups(G_BODY, G_WORLD)); }
   /** height of the first surface below (x, z) starting at y */
-  ground(x: number, y: number, z: number, max = 60) { const h = this.world.castRay(new RAPIER.Ray({ x, y, z }, { x: 0, y: -1, z: 0 }), max, true, undefined, groups(G_BODY, G_WORLD)); return h ? y - h.timeOfImpact : null; }
+  /** A vertical ray at exactly whole-metre x or z can pass between the 1 m heightfield cells and hit nothing (seen along whole lines
+   *  beside the Library), so a miss is retried a few millimetres off the cell edge. */
+  ground(x: number, y: number, z: number, max = 60) {
+    for (const [dx, dz] of [[0, 0], [0.0031, 0.0017]]) { const h = this.world.castRay(new RAPIER.Ray({ x: x + dx, y, z: z + dz }, { x: 0, y: -1, z: 0 }), max, true, undefined, groups(G_BODY, G_WORLD)); if (h) return y - h.timeOfImpact; }
+    return null;
+  }
   blocked(a: THREE.Vector3, b: THREE.Vector3) { const d = b.clone().sub(a), L = d.length(); if (L < 1e-3) return false; d.divideScalar(L); return !!this.world.castRay(new RAPIER.Ray(a, d), L, true, undefined, groups(G_BODY, G_WORLD)); }
   free_() { this.world.free(); }
 }
