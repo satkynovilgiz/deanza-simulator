@@ -35,6 +35,10 @@ export function landmarkOverride(b: Building): LandmarkOverride | null {
   }
   // Library: front from the reference photo (six bays, five risers, slat screens, barrel-tile lean-to, ribbed outer bays); footprint, floor and steps from OSM and lidar
   if (b.landmark === 'library') return { id: b.id, name: 'Library (A. Robert DeHart Learning Center)', evidence: 'Front colonnade, tile roof, slat screens, glazed bays and steps from the reference photo Dehartlearningcenter.jpg (undated); footprint, floor, parapet and steps from OSM and the 2020 lidar; sides and rear are generic', appearance: 'source-supported', glb: { url: 'models/library.glb', near: 420 } };
+  // Campus Center: the south greenhouse front from the reference photo campuscenter_rainbow_20181128.jpg (2018-11-28). What the photo shows is
+  // modelled as such (sloped glass with bars, battened fascia, clerestory, arched end windows, pier lamps, tile lean-to); the greenhouse extent
+  // and bay spacing come from Phase 4 (photo and aerial, estimated); footprint, floor, eaves and parapet from OSM and the 2020 lidar
+  if (b.landmark === 'campus-center') return { id: b.id, name: 'Campus Center', evidence: 'South greenhouse front (sloped glazing and bars, battened fascia, clerestory, arched end windows, pier lamps, tile lean-to roof) from the reference photo campuscenter_rainbow_20181128.jpg (2018-11-28); greenhouse extent and bay spacing estimated from that photo and the aerial; footprint, floor, eaves and parapet from OSM and the 2020 lidar; other sides generic', appearance: 'source-supported', glb: { url: 'models/campus-center.glb', near: 420 } };
   return null;
 }
 

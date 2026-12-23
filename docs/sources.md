@@ -12,7 +12,7 @@ Local frame: 1 unit = 1 m, +X east, −Z north, transverse Mercator centred on 3
 | College campus map PDF, rev 05/25 (user file; linked from https://www.deanza.edu/maps-and-tours/) | 05/2025 | building names and codes | Schematic, not used for geometry |
 | `Dehartlearningcenter.jpg` (user file) | unknown | Library front: six bays, slats, steps, lettering, lamps | Old; current signs and furniture may differ |
 | `De_Anza_College_1_2018-08-12.jpg` (user file) | 2018-08-12 | quad, fountain, flagpole, Administration front, paving | One viewpoint |
-| `campuscenter_rainbow_20181128.jpg` (user file) | 2018-11-28 | Campus Center greenhouse front | Partial view |
+| `campuscenter_rainbow_20181128.jpg` (user file) | 2018-11-28 | Campus Center greenhouse front; since Phase 6 also the detailed Campus Center model (`models/campus-center.glb`, see docs/landmarks/phase6-landmarks.md) | Partial view; arcade and entrance positions not fixed by it |
 | `campus-aerial.jpg`, `DAC_Aerial-2.jpg` (user files) | unknown | roof shapes, layout check | Unknown date |
 
 Not inspected: the college's virtual tour page and any other campus simulator. `deanza.edu` refused automated fetches.

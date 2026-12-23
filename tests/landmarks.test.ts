@@ -9,9 +9,9 @@ const planet = m.buildings.find((b) => b.name === 'Planetarium')!;
 describe('landmark overrides', () => {
   it('keeps every building id and gives an override only to known landmarks', () => {
     const o = m.buildings.map(landmarkOverride).filter(Boolean) as LandmarkOverride[];
-    const lib = m.buildings.find((b) => b.landmark === 'library')!; expect(o.map((x) => x.id).sort()).toEqual([planet.id, lib.id].sort()); for (const x of o) expect(m.buildings.some((b) => b.id === x.id)).toBe(true);
+    const lib = m.buildings.find((b) => b.landmark === 'library')!, cc = m.buildings.find((b) => b.landmark === 'campus-center')!; expect(o.map((x) => x.id).sort()).toEqual([planet.id, lib.id, cc.id].sort()); for (const x of o) expect(m.buildings.some((b) => b.id === x.id)).toBe(true);
     // only buildings with a reference photo get a model; the rest stay procedural until photos exist
-    expect(o.filter((x) => x.glb).map((x) => x.id)).toEqual([lib.id]);
+    expect(o.filter((x) => x.glb).map((x) => x.id).sort()).toEqual([lib.id, cc.id].sort());
   });
   it('places the Planetarium dome on the lidar roof object and absorbs it', () => {
     const o = landmarkOverride(planet)!, d = o.dome!, u = planet.units[0];
