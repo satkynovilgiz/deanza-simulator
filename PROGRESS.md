@@ -8,9 +8,9 @@ Baseline at 479c349: typecheck, lint and build clean; 103 unit tests in 13 files
 
 | # | Task | Status | Notes |
 |---|---|---|---|
-| 1 | Confirmed bugs | In progress | Schedule import: reproduced 9 problems, fixed with whole-file validation and one atomic save |
-| 2 | Performance and loading | Not started | |
-| 3 | Mobile and tablet | Not started | |
+| 1 | Confirmed bugs | Completed | Schedule import: 9 problems reproduced and fixed (whole-file validation, one atomic save). Mobile notice: reproduced over Directions/Share/Save, plus the Find My Class button over the sheet; fixed |
+| 2 | Performance and loading | Completed | 3D map start-up JS 1,927 → 248 kB gzip; flat map 12.6 kB; Rapier as a streamed .wasm after the map. Terrain LOD, frozen static matrices: walking 70.7 → 50.7 ms on the HD 620 |
+| 3 | Mobile and tablet | Completed | Bottom sheets (peek/half/full) for the place card and Find My Class, side panel on short landscape, 44 px targets, keyboard-aware results; tilt, double-tap, pinch hand-off, walking pinch. Emulated devices only |
 | 4 | Architectural landmarks | Not started | |
 | 5 | Environmental realism | Not started | |
 | 6 | Map design system | Not started | |

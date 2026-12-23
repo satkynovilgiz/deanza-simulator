@@ -1,4 +1,5 @@
-import { fine, type Frame } from './mesher';
+import * as THREE from 'three';
+import { fine, type Frame, type Mat } from './mesher';
 
 /**
  * Modular architectural components for landmark models. Each works in a wall Frame (x along the wall, y inwards, z up, metres)
@@ -103,3 +104,122 @@ export function rooftopUnit(f: Frame, w: number, d: number, z: number, h: number
     if (w > 1.2 && d > 1.2) { const r = Math.min(w, d) * 0.3; for (let i = 0; i < 12; i++) { const q0 = (i / 12) * Math.PI * 2, q1 = ((i + 1) / 12) * Math.PI * 2; f.quad('plain', [Math.cos(q0) * r, Math.sin(q0) * r, z + h + 0.01], [Math.cos(q1) * r, Math.sin(q1) * r, z + h + 0.01], [Math.cos(q1) * r, Math.sin(q1) * r, z + h + 0.12], [Math.cos(q0) * r, Math.sin(q0) * r, z + h + 0.12], 0x4a4c4b); } }
   });
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Phase 6 additions. Same conventions: wall Frame, x along the wall, y inwards (negative is outside), z up, metres. Each part draws
+// only; anything walkable (stairs, ramps) returns its collision shape for the caller to add, so the kit never changes physics by itself.
+
+const V2 = (p: [number, number]) => new THREE.Vector2(p[0], p[1]);
+
+/** A wall slab between depths y0 (outer face) and y1 (inner face), shaped by an (x, z) outline with optional openings, e.g. arches.
+ *  The openings get reveal faces, so an arch reads as cut through a thick wall rather than painted on. */
+export function piercedWall(f: Frame, mat: Mat, outline: [number, number][], holes: [number, number][][], y0: number, y1: number, col = 0xffffff) {
+  const all = [outline, ...holes].flat(), tr = THREE.ShapeUtils.triangulateShape(outline.map(V2), holes.map((h) => h.map(V2)));
+  for (const t of tr) {
+    const q = t.map((i) => all[i]), ccw = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0]) > 0;
+    // outer face looks to -y: counter-clockwise in (x, z) seen from -y
+    const o = ccw ? q : [q[0], q[2], q[1]]; f.m.poly(mat, o.map((p) => f.w(p[0], y0, p[1])), col);
+    const i = ccw ? [q[0], q[2], q[1]] : q; f.m.poly(mat, i.map((p) => f.w(p[0], y1, p[1])), col);
+  }
+  // edge faces: the outline's point away from the wall, an opening's point into the opening
+  const rim = (l: [number, number][], hole: boolean, shade: number) => {
+    const ccw = THREE.ShapeUtils.area(l.map(V2)) > 0;
+    for (let k = 0; k < l.length; k++) { const a = l[k], b = l[(k + 1) % l.length], out = ccw === hole; if (out) f.quad(mat, [a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]], col, undefined, [shade, shade, shade, shade]); else f.quad(mat, [b[0], y0, b[1]], [a[0], y0, a[1]], [a[0], y1, a[1]], [b[0], y1, b[1]], col, undefined, [shade, shade, shade, shade]); }
+  };
+  rim(outline, false, 1); for (const h of holes) rim(h, true, 0.78); // reveals a little darker: they are always in part shadow
+}
+
+/** Round-headed opening as an (x, z) loop: jambs from z0 up to the springing line `spring`, then a semicircle of radius half-width. */
+export function archLoop(cx: number, half: number, z0: number, spring: number, seg = 12): [number, number][] {
+  const p: [number, number][] = [[cx + half, z0]]; for (let i = 0; i <= seg; i++) { const q = (Math.PI * i) / seg; p.push([cx + half * Math.cos(q), spring + half * Math.sin(q)]); } p.push([cx - half, z0]); return p.reverse();
+}
+
+/** Arcade front: a thick stucco wall from x0 to x1 with `n` equal round arches, each `half` wide either side of its centre. */
+export function archedArcade(f: Frame, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, n: number, half: number, spring: number, col = 0xffffff) {
+  const bay = (x1 - x0) / n, holes = Array.from({ length: n }, (_, i) => archLoop(x0 + bay * (i + 0.5), half, z0, spring));
+  piercedWall(f, 'stucco', [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], holes, y0, y1, col);
+}
+
+/** Round column with a square plinth and a capital block, `sides` facets (12 reads as round at walking distance). */
+export function roundColumn(f: Frame, x: number, y: number, r: number, z0: number, z1: number, o: { sides?: number; col?: number } = {}) {
+  const n = o.sides ?? 12, col = o.col ?? 0xffffff, pt = (i: number, z: number): [number, number, number] => [x + Math.cos((i / n) * Math.PI * 2) * r, y + Math.sin((i / n) * Math.PI * 2) * r, z];
+  f.box('concrete', x - r - 0.06, x + r + 0.06, y - r - 0.06, y + r + 0.06, z0, z0 + 0.25, 0xe4ddd0);
+  for (let i = 0; i < n; i++) f.quad('stucco', pt(i + 1, z0 + 0.25), pt(i, z0 + 0.25), pt(i, z1 - 0.2), pt(i + 1, z1 - 0.2), col);
+  f.box('stucco', x - r - 0.08, x + r + 0.08, y - r - 0.08, y + r + 0.08, z1 - 0.2, z1, col, { bottom: true });
+}
+
+/** Window punched into a wall: the deep reveal and mullions of curtainWall, plus a projecting sill that throws a shadow line. */
+export function punchedWindow(f: Frame, x0: number, x1: number, y: number, z0: number, z1: number, o: { cols?: number; transom?: number; depth?: number; sill?: boolean } = {}) {
+  curtainWall(f, x0, x1, y, z0, z1, { cols: o.cols ?? Math.max(1, Math.round((x1 - x0) / 1.2)), transom: o.transom, depth: o.depth ?? 0.22 });
+  if (o.sill !== false) f.box('concrete', x0 - 0.18, x1 + 0.18, y - (o.depth ?? 0.22) - 0.08, y, z0 - 0.08, z0, 0xe9e2d6, { bottom: true });
+}
+
+/** Public entrance: glazed door pair (with transom light) in a reveal, and a threshold at floor level. */
+export function entranceDoors(f: Frame, x0: number, x1: number, y: number, z0: number, z1: number) {
+  curtainWall(f, x0, x1, y, z0, z1, { cols: 1, transom: Math.min(z1 - 0.4, z0 + 2.2), doors: [0], depth: 0.25 });
+  f.box('concrete', x0 - 0.1, x1 + 0.1, y - 0.45, y, z0 - 0.04, z0 + 0.01, 0xcfc8bc);
+}
+
+/** Straight flight from y0 outwards (towards -y): `n` risers of `rise`, treads `run` deep, top tread at z. Returns the walking slope. */
+export function stairFlight(f: Frame, x0: number, x1: number, y0: number, z: number, n: number, run: number, rise: number, o: { rails?: boolean } = {}): { t: 'tri'; v: number[]; i: number[] } {
+  for (let i = 0; i < n; i++) f.box('concrete', x0, x1, y0 - run * (i + 1), y0 - run * i + 0.02, z - rise * n - 0.3, z - rise * (i + 1), i % 2 ? 0xd9d2c6 : 0xe3dccf);
+  if (o.rails !== false) for (const x of [x0 + 0.3, x1 - 0.3]) handrail(f, [[x, y0 + 0.1, z], [x, y0 - run * n - 0.25, z - rise * n]], { post: 0.9 });
+  const A = f.w(x0, y0, z), B = f.w(x1, y0, z), C = f.w(x1, y0 - run * n, z - rise * n), D = f.w(x0, y0 - run * n, z - rise * n);
+  return { t: 'tri', v: [...D, ...C, ...B, ...A], i: [0, 1, 2, 0, 2, 3] };
+}
+
+/** Ramp from (y0, z0) to (y1, z1) with kerbs and rails on both sides. The caller decides whether it is step-free evidence; this only draws. */
+export function ramp(f: Frame, x0: number, x1: number, y0: number, z0: number, y1: number, z1: number): { t: 'tri'; v: number[]; i: number[] } {
+  const lo = Math.min(z0, z1) - 0.3;
+  f.quad('concrete', [x0, y0, z0], [x1, y0, z0], [x1, y1, z1], [x0, y1, z1], 0xdcd5c9);
+  for (const [a, b] of [[x0 - 0.12, x0], [x1, x1 + 0.12]]) { f.quad('concrete', [a, y0, z0 + 0.1], [b, y0, z0 + 0.1], [b, y1, z1 + 0.1], [a, y1, z1 + 0.1], 0xe6dfd3); f.quad('concrete', [a, y0, lo], [a, y1, lo], [a, y1, z1 + 0.1], [a, y0, z0 + 0.1], 0xd6cfc3); f.quad('concrete', [b, y1, lo], [b, y0, lo], [b, y0, z0 + 0.1], [b, y1, z1 + 0.1], 0xd6cfc3); }
+  for (const x of [x0 - 0.06, x1 + 0.06]) handrail(f, [[x, y0, z0 + 0.1], [x, y1, z1 + 0.1]], { post: 1.5 });
+  const A = f.w(x0, y0, z0), B = f.w(x1, y0, z0), C = f.w(x1, y1, z1), D = f.w(x0, y1, z1);
+  return { t: 'tri', v: [...A, ...B, ...C, ...D], i: [0, 2, 1, 0, 3, 2] };
+}
+
+/** Covered exterior corridor: posts every `bay` metres along the outer edge, a beam, and a flat roof slab with a fascia. */
+export function corridorCanopy(f: Frame, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, o: { bay?: number; post?: number } = {}) {
+  const bay = o.bay ?? 3.6, pw = o.post ?? 0.12, n = Math.max(1, Math.round((x1 - x0) / bay));
+  for (let i = 0; i <= n; i++) { const x = x0 + ((x1 - x0) * i) / n; f.box('metal', x - pw, x + pw, y0 + 0.05, y0 + 0.05 + pw * 2, z0, z1 - 0.3, METAL); }
+  f.box('plain', x0, x1, y0, y0 + 0.3, z1 - 0.35, z1 - 0.05, DARK, { bottom: true });
+  f.box('plain', x0 - 0.2, x1 + 0.2, y0 - 0.2, y1, z1 - 0.05, z1 + 0.12, 0xdedad2, { bottom: true });
+}
+
+/** Sloped glazing (a lean-to glass roof) from the low outer edge (y0, z0) up to the wall (y1, z1), `n` panes across between x0 and x1:
+ *  glass, glazing bars with real depth, and rails at both ends. A flat dark quad here was what made such roofs read as black slabs. */
+export function slopedGlazing(f: Frame, x0: number, x1: number, y0: number, z0: number, y1: number, z1: number, n: number, o: { bar?: number; col?: number } = {}) {
+  const bar = o.bar ?? 0.05, col = o.col ?? 0x46484a, lift = 0.06;
+  f.quad('glass', [x0, y0, z0], [x1, y0, z0], [x1, y1, z1], [x0, y1, z1]);
+  fine(f.m, () => {
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + ((x1 - x0) * i) / n, a = x - bar, b = x + bar;
+      f.quad('plain', [a, y0, z0 + lift], [b, y0, z0 + lift], [b, y1, z1 + lift], [a, y1, z1 + lift], col); // cap
+      f.quad('plain', [a, y1, z1], [a, y0, z0], [a, y0, z0 + lift], [a, y1, z1 + lift], col, undefined, [0.7, 0.7, 0.7, 0.7]); f.quad('plain', [b, y0, z0], [b, y1, z1], [b, y1, z1 + lift], [b, y0, z0 + lift], col, undefined, [0.7, 0.7, 0.7, 0.7]);
+    }
+    // bottom rail with its drip edge, and the flashing where the glass meets the wall
+    f.box('plain', x0, x1, y0 - 0.08, y0 + 0.12, z0 - 0.1, z0 + lift + 0.02, col, { bottom: true }); f.box('plain', x0, x1, y1 - 0.12, y1 + 0.02, z1 - 0.02, z1 + lift + 0.06, col);
+  });
+}
+
+/** Dark timber fascia band with vertical battens, as below the Campus Center glazing and over its entrance (2018 photo). */
+export function timberFascia(f: Frame, x0: number, x1: number, y: number, z0: number, z1: number, o: { pitch?: number; col?: number } = {}) {
+  const p = o.pitch ?? 0.2, col = o.col ?? 0x4a3227;
+  f.box('plain', x0, x1, y, y + 0.18, z0, z1, col, { bottom: true });
+  fine(f.m, () => { for (let x = x0 + p / 2; x < x1 - p / 4; x += p) f.box('plain', x - 0.03, x + 0.03, y - 0.05, y, z0 + 0.06, z1 - 0.1, 0x5b3f31, { top: false }); f.box('plain', x0, x1, y - 0.08, y, z1 - 0.1, z1, 0x3b281f, { bottom: true }); });
+}
+
+/** Parapet coping with the vertical control joints that show in the stucco every few metres. */
+export function parapetCap(f: Frame, x0: number, x1: number, y: number, z: number, o: { joint?: number; h?: number } = {}) {
+  f.box('stucco', x0, x1, y - 0.06, y + 0.3, z, z + 0.06, 0xf1ebe1, { bottom: true });
+  const j = o.joint ?? 3, h = o.h ?? 1.2; fine(f.m, () => { for (let x = x0 + j; x < x1 - 0.5; x += j) f.quad('plain', [x - 0.012, y - 0.004, z - h], [x + 0.012, y - 0.004, z - h], [x + 0.012, y - 0.004, z], [x - 0.012, y - 0.004, z], 0x9e9588); });
+}
+
+/** Building sign board on posts or on a wall: a framed panel. The lettering itself is drawn by the app's sign layer, so it stays legible. */
+export function signPanel(f: Frame, x: number, y: number, z: number, w: number, h: number, col = 0x2f6b45) {
+  f.box('plain', x - w / 2 - 0.03, x + w / 2 + 0.03, y - 0.05, y, z - 0.03, z + h + 0.03, 0xe8e4da, { bottom: true });
+  f.quad('plain', [x - w / 2, y - 0.052, z], [x + w / 2, y - 0.052, z], [x + w / 2, y - 0.052, z + h], [x - w / 2, y - 0.052, z + h], col);
+}
+
+/** Small wall light (a sconce), as on the Campus Center glazing piers. */
+export function wallLight(f: Frame, x: number, y: number, z: number) { f.box('plain', x - 0.07, x + 0.07, y - 0.14, y, z, z + 0.24, 0x2a2a2a, { bottom: true }); f.box('plain', x - 0.05, x + 0.05, y - 0.13, y - 0.12, z + 0.04, z + 0.2, 0xf6f0de); }

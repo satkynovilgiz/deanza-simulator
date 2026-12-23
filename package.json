@@ -21,7 +21,8 @@
     "map:validate": "vitest run tests/world.test.ts",
     "textures": ".venv\\Scripts\\python tools\\make_textures.py",
     "lint": "oxlint src tests tools/landmarks",
-    "models": "vite build --ssr tools/landmarks/export.ts --outDir data/cache/lm-export --emptyOutDir && node data/cache/lm-export/export.js"
+    "models": "vite build --ssr tools/landmarks/export.ts --outDir data/cache/lm-export --emptyOutDir && node data/cache/lm-export/export.js",
+    "models:check": "vite build --ssr tools/landmarks/validate.ts --outDir data/cache/lm-check --emptyOutDir && node data/cache/lm-check/validate.js"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
