@@ -36,6 +36,22 @@ The Vite chunk-size limit is back at its default (500 kB); it had been raised to
 answers directions before physics arrives; Rapier arrives as a `.wasm` file; walking requested early waits and then starts.
 One local run: map ready 9.0 s after navigation, physics ready 13.5 s (localhost, this laptop, while other tests had just run).
 
+## JavaScript at the end of Phase 6 (2026-12-24)
+
+Later tasks added features to the start-up code. Final production build:
+
+| | After Task 02 | Final |
+|---|---|---|
+| JavaScript before the 3D map can be used | 247.6 kB gzip | 907.97 kB, 268.0 kB gzip (entry 24.15 + app 82.02 + Three.js 151.85 + Find My Class 9.98) |
+| JavaScript for the flat map | 12.6 kB gzip | 62.10 kB, 24.15 kB gzip (entry only) |
+| Everything, 3D map plus walking | 1,487.6 kB gzip | 1,507.9 kB gzip |
+
+Against 479c349 (1,927.06 kB gzip): start-up −86.1 %, total −21.8 %. What grew since Task 02: the design system and themes, label
+priority, multi-stop routes, weekly planning, the calendar reader (in the Find My Class chunk) and the offline client (in the entry).
+Offline: core 11 files, 424 kB, cached on the first visit; optional 3D download 52 files, 15.9 MB.
+
+JavaScript heap after garbage collection, 66 building-card openings at 1280×720 (`test:phase6 -- a11y`): 17.8 → 18.1 → 18.8 MB.
+
 ## Frame times
 
 Baseline, Medium, 1280×720, same laptop, measured on 2026-12-22 with `tests/browser/perf-map.mjs` and `tests/browser/perf.mjs`.
