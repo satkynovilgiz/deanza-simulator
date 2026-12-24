@@ -49,6 +49,95 @@ async function privateSite(port) {
   return { SITE: `http://localhost:${port}/`, site, deploy, st, close, dir };
 }
 const sections = {
+  /** The release sweep: seven window sizes in Chrome (emulated phones and tablets, not physical devices). For each: console errors,
+   *  failed requests, broken images, sideways overflow, the essential controls reachable, and a screenshot with and without a
+   *  building card. Plus the flat map at a phone and a desktop size. */
+  async sweep() {
+    const SIZES = [[1440, 900], [1280, 720], [1024, 768], [768, 1024], [390, 844], [375, 667], [320, 568]];
+    for (const [w, h] of SIZES) {
+      const phone = w < 1024, bad = [];
+      const p = await open('?test=1', { viewport: { width: w, height: h }, ...(phone ? PHONE : {}) });
+      p.on('requestfailed', (r) => bad.push(`${r.url().split('/').pop()} ${r.failure()?.errorText}`)); p.on('response', (r) => { if (r.status() >= 400) bad.push(`${r.url().split('/').pop()} ${r.status()}`); });
+      await p.waitForFunction(() => document.querySelector('#load').hidden, null, { timeout: 120000 }).catch(() => 0); await p.waitForTimeout(800);
+      const imgs = await p.evaluate(() => [...document.images].filter((i) => i.complete && i.naturalWidth === 0).map((i) => i.src.slice(-40)));
+      const ctl = { search: await hit(p, '#q'), settings: await hit(p, '#m-set'), zoom: await hit(p, phone ? '#c-home' : '#c-in'), classes: await hit(p, '#classbtn') };
+      await p.screenshot({ path: `${OUT}/sweep-${w}x${h}.png` });
+      await p.fill('#q', 'library'); await p.waitForTimeout(300); await p.keyboard.press('Enter'); await p.waitForSelector('#place:not([hidden])', { timeout: 10000 }).catch(() => 0); await p.waitForTimeout(900);
+      const card = { directions: await hit(p, '#place .acts button.primary'), close: await hit(p, '#place button[aria-label="Close place"]') };
+      await p.screenshot({ path: `${OUT}/sweep-${w}x${h}-card.png` });
+      const over = await overflow(p);
+      ok(`${w}×${h}: no console errors, failed requests or broken images`, !p.errs.length && !bad.length && !imgs.length, [...p.errs, ...bad, ...imgs].slice(0, 3).join(' | '));
+      ok(`${w}×${h}: no sideways overflow`, over <= 0, `${over}px`);
+      ok(`${w}×${h}: search, settings, zoom and Find My Class can be tapped`, Object.values(ctl).every((v) => v === 'ok'), JSON.stringify(ctl));
+      ok(`${w}×${h}: the building card's Directions and Close can be tapped`, Object.values(card).every((v) => v === 'ok'), JSON.stringify(card));
+      await p.context().close();
+    }
+    for (const [w, h] of [[390, 844], [1280, 720]]) {
+      const p = await open('?2d&test=1', { viewport: { width: w, height: h }, ...(w < 1024 ? PHONE : {}) }); await p.waitForTimeout(600);
+      await p.screenshot({ path: `${OUT}/sweep-flat-${w}x${h}.png` });
+      ok(`flat map ${w}×${h}: no errors, no overflow, search reachable`, !p.errs.length && (await overflow(p)) <= 0 && (await hit(p, '#q')) === 'ok', p.errs.join(' | '));
+      await p.context().close();
+    }
+  },
+  /** Keyboard use, accessible names, dialogs, reduced motion and recovery from a lost WebGL context */
+  async a11y() {
+    const p = await open('?test=1'); await p.waitForFunction(() => document.querySelector('#load').hidden, null, { timeout: 120000 });
+    const unnamed = await p.evaluate(() => [...document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, [role=button]')].filter((e) => {
+      const r = e.getBoundingClientRect(); if (!r.width || getComputedStyle(e).visibility === 'hidden') return false;
+      const name = e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.getAttribute('title') || (e.textContent ?? '').trim() || (e.labels && [...e.labels].some((l) => l.textContent.trim())) || e.getAttribute('placeholder');
+      return !name; }).map((e) => e.id || e.className || e.tagName));
+    ok('every visible control has an accessible name', !unnamed.length, unnamed.join(' '));
+    ok('the map canvas describes how to use it', ((await p.getAttribute('#view', 'aria-label')) ?? '').length > 40);
+    ok('dialogs are labelled', await p.evaluate(() => [...document.querySelectorAll('dialog')].every((d) => d.getAttribute('aria-labelledby') && document.getElementById(d.getAttribute('aria-labelledby')))));
+    // keyboard: / to search, arrows and Enter to choose, Escape to close
+    await p.click('#view'); await p.keyboard.press('/'); ok('/ moves focus to search', await p.evaluate(() => document.activeElement?.id === 'q'));
+    await p.keyboard.type('library'); await p.waitForTimeout(300); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter'); await p.waitForSelector('#place:not([hidden])', { timeout: 10000 }).catch(() => 0);
+    ok('arrow keys and Enter open a result', await p.isVisible('#place') && /Library/.test(await p.textContent('#place')));
+    await p.keyboard.press('Tab'); const ring = await p.evaluate(() => { const e = document.activeElement, s = e && getComputedStyle(e); return s ? s.outlineStyle !== 'none' || s.boxShadow !== 'none' : false; });
+    ok('a focused control shows a focus ring', ring);
+    await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+    ok('Escape closes the card (and nothing else opens)', !(await p.isVisible('#place')) && !(await p.evaluate(() => !!document.querySelector('dialog[open]'))));
+    await p.focus('#m-set'); await p.keyboard.press('Enter'); await p.waitForTimeout(300); ok('Settings opens from the keyboard', await p.isVisible('#dlg-pause'));
+    await p.keyboard.press('Escape'); await p.waitForTimeout(300); ok('Escape closes Settings and returns focus to its button', !(await p.isVisible('#dlg-pause')) && (await p.evaluate(() => document.activeElement?.id)) === 'm-set', await p.evaluate(() => document.activeElement?.id));
+    ok('status messages are announced politely', await p.evaluate(() => ['#hint', '#netstate', '#update'].every((s) => { const e = document.querySelector(s); return !e || e.getAttribute('role') === 'status' || e.getAttribute('aria-live'); })));
+    // a lost WebGL context: a notice, then a reload when the browser gives it back
+    await p.evaluate(() => { window.__lose = document.querySelector('#view').getContext('webgl2').getExtension('WEBGL_lose_context'); window.__lose.loseContext(); }); await p.waitForTimeout(500);
+    ok('a lost graphics context is explained', /Graphics were interrupted/.test(await p.textContent('#hint')));
+    p.errs = []; await Promise.all([p.waitForEvent('load', { timeout: 30000 }).catch(() => 0), p.evaluate(() => window.__lose.restoreContext())]);
+    ok('when it comes back the map starts again', await p.waitForFunction(() => window.__sim && document.querySelector('#load').hidden, null, { timeout: 120000 }).then(() => true, () => false));
+    ok('a11y: no errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
+    // JavaScript memory: open and close building cards 30 times; the heap after garbage collection must not keep growing
+    const h = await open('?test=1'); await h.waitForFunction(() => document.querySelector('#load').hidden, null, { timeout: 120000 });
+    const cdp = await h.context().newCDPSession(h), heap = async () => { await cdp.send('HeapProfiler.collectGarbage'); await h.waitForTimeout(300); await cdp.send('HeapProfiler.collectGarbage'); return (await cdp.send('Runtime.getHeapUsage')).usedSize / 1e6; };
+    const names = ['library', 'planetarium', 'science', 'campus center', 'kirsch', 'flint'], cycle = async (n) => { for (let i = 0; i < n; i++) { await h.fill('#q', names[i % names.length]); await h.waitForTimeout(120); await h.keyboard.press('Enter'); await h.waitForTimeout(250); await h.keyboard.press('Escape'); await h.waitForTimeout(100); } };
+    await cycle(6); const m0 = await heap(); await cycle(30); const m1 = await heap(); await cycle(30); const m2 = await heap();
+    ok('the JavaScript heap does not keep growing with repeated use', m2 - m1 < 2 && m2 - m0 < 4, `${m0.toFixed(1)} → ${m1.toFixed(1)} → ${m2.toFixed(1)} MB after garbage collection`);
+    console.log(`  heap after garbage collection: ${m0.toFixed(1)} → ${m1.toFixed(1)} → ${m2.toFixed(1)} MB (6, 36, 66 cards)`); await h.context().close();
+    // reduced motion: no CSS transitions, and choosing a place does not fly the camera
+    const r = await open('?test=1', { reducedMotion: 'reduce' }); await r.waitForFunction(() => document.querySelector('#load').hidden, null, { timeout: 120000 });
+    ok('with reduced motion, interface transitions are off', await r.evaluate(() => [...document.querySelectorAll('#place, #find, #classes, .netbar, #controls button')].every((e) => parseFloat(getComputedStyle(e).transitionDuration) === 0)));
+    await r.fill('#q', 'planetarium'); await r.waitForTimeout(300); await r.keyboard.press('Enter'); await r.waitForTimeout(150);
+    const a = await r.evaluate(() => __sim.cam.position.toArray()); await r.waitForTimeout(600); const b = await r.evaluate(() => __sim.cam.position.toArray());
+    ok('with reduced motion, choosing a place moves the camera at once instead of flying', Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 0.5, `${Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]).toFixed(2)} m after the first frame`);
+    await r.context().close();
+  },
+  /** Other engines available on this machine: Microsoft Edge (Chromium) and Playwright's WebKit build (Safari's engine, not Safari
+   *  itself; on Windows, so not an iPhone). Firefox is not installed here. */
+  async engines() {
+    const { webkit } = await import('playwright-core');
+    for (const [name, launch] of [['Edge', () => chromium.launch({ channel: 'msedge', headless: true, args: GPU })], ['WebKit', () => webkit.launch({ headless: true }).catch(async (e) => { const { readdirSync } = await import('node:fs'), dir = `${process.env.LOCALAPPDATA}/ms-playwright`, wk = readdirSync(dir).filter((d) => /^webkit-\d+$/.test(d)).sort().pop(); if (!wk) throw e; console.log(`  (WebKit: using the installed ${wk} build)`); return webkit.launch({ headless: true, executablePath: `${dir}/${wk}/Playwright.exe` }); })]]) {
+      let b; try { b = await launch(); } catch (e) { console.log(`SKIP ${name}: ${e.message.split('\n')[0]}`); continue; }
+      try {
+        const c = await b.newContext({ viewport: { width: 1280, height: 720 } }), p = await c.newPage(), errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => m.type() === 'error' && errs.push(m.text().slice(0, 200)));
+        await p.goto(BASE + '?test=1'); const kind = await p.waitForFunction(() => (window.__sim && document.querySelector('#load').hidden ? '3D' : window.__flat ? '2D' : ''), null, { timeout: 120000 }).then((h) => h.jsonValue(), () => 'none');
+        ok(`${name}: the map starts (${kind})`, kind === '3D' || kind === '2D');
+        await p.fill('#q', 'library'); await p.waitForTimeout(400); await p.keyboard.press('Enter'); await p.waitForSelector('#place:not([hidden])', { timeout: 10000 }).catch(() => 0);
+        ok(`${name}: search opens a building card`, await p.isVisible('#place'));
+        await p.screenshot({ path: `${OUT}/engine-${name.toLowerCase()}.png` });
+        ok(`${name}: no errors`, !errs.length, errs.slice(0, 3).join(' | '));
+      } finally { await b.close(); }
+    }
+  },
   /** Offline recovery on a private copy of the build: interrupted and failed downloads, resuming on reconnection, damaged cache
    *  entries, a deployment reaching a returning visitor at once, 3D files carried over to a new version, a data-only deployment
    *  that is not mixed in, a failed update that leaves the working version alone, the storage limit, and clearing saved map files
