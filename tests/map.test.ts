@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Navigator } from '../src/nav';
-import { dedupe, layout } from '../src/map3d/labels';
+import { clear, dedupe, layout, priority } from '../src/map3d/labels';
 import { flight, flightTime, maxTilt, place, type Pose } from '../src/map3d/orbit';
 import { hitBuilding, pickBuilding } from '../src/map3d/pick';
 import { areas, BROWSE, infoFor, kindOf, ofKind } from '../src/places';
@@ -26,6 +26,22 @@ describe('picking', () => {
 });
 it('shows one label for nearby buildings that share a name, but both when far apart', () => { const l = (text: string, x: number, rank: number) => ({ text, x, y: 50, rank }); expect(dedupe([l('CDC', 400, 2), l('CDC', 300, 1), l('Library', 320, 1)]).map((k) => k.x)).toEqual([300, 320]); expect(dedupe([l('CDC', 100, 1), l('CDC', 900, 1)])).toHaveLength(2); });
 it('drops lower-priority labels that would overlap', () => { const l = (x: number, rank: number) => ({ x, y: 50, w: 60, h: 20, rank }); expect(layout([l(100, 2), l(120, 0), l(300, 2)]).map((k) => k.x)).toEqual([120, 300]); });
+it('orders labels: selection, destination, search matches, then landmarks, academic, services', () => {
+  const sel = priority(1, 'service', 0, false), dest = priority(1, 'class', 1, false), match = priority(2, 'class', 2, false), land = priority(0, 'service', -1, false), acad = priority(1, 'class', -1, false), svc = priority(1, 'service', -1, false), num = priority(2, 'class', -1, false);
+  expect([sel, dest, match, land, acad, svc, num]).toEqual([sel, dest, match, land, acad, svc, num].sort((a, b) => a - b)); expect(new Set([sel, dest, match, land, acad, svc, num]).size).toBe(7);
+});
+it('keeps a label already on screen when a new one of the same tier would collide, and needs extra room to show a new one', () => {
+  const l = (x: number, shown: boolean) => ({ x, y: 50, w: 60, h: 20, rank: priority(1, 'class', -1, shown), pad: shown ? 0 : 6, shown });
+  expect(layout([l(100, false), l(150, true)]).map((k) => k.x)).toEqual([150]); expect(layout([l(150, true), l(100, false)]).map((k) => k.x)).toEqual([150]);
+  // 66 px apart: clear of each other by 6 px, enough for two shown labels but not for a newcomer next to a shown one
+  expect(layout([l(100, true), l(166, true)])).toHaveLength(2); expect(layout([l(100, true), l(166, false)])).toHaveLength(1);
+  // a shown label never outranks a higher tier
+  expect(priority(1, 'class', -1, true)).toBeGreaterThan(priority(0, 'other', -1, false));
+});
+it('skips labels cut by the screen edge or under an open card', () => {
+  expect(clear(100, 100, 60, 20, 800, 600, [])).toBe(true); expect(clear(20, 100, 60, 20, 800, 600, [])).toBe(false); expect(clear(400, 10, 60, 20, 800, 600, [])).toBe(false);
+  const card = [{ l: 0, t: 0, r: 350, b: 600 }]; expect(clear(300, 100, 60, 20, 800, 600, card)).toBe(false); expect(clear(420, 100, 60, 20, 800, 600, card)).toBe(true);
+});
 describe('place information', () => {
   it('gives every category at least one building', () => { for (const c of BROWSE) expect(ofKind(nav, c.kind).length, c.label).toBeGreaterThan(0); });
   it('sorts well-known buildings into the expected category', () => { const k = (n: string) => kindOf(m.buildings.find((b) => b.name === n)!); expect(k('Library')).toBe('study'); expect(k('Campus Center')).toBe('service'); expect(k('Planetarium')).toBe('arts'); expect(k('Stelling Parking Structure')).toBe('parking'); });

@@ -1,3 +1,4 @@
+import { bindOfflineSettings } from './offline/client';
 import * as THREE from 'three';
 import { Sound } from './audio';
 import { Highlight } from './map3d/highlight';
@@ -7,6 +8,8 @@ import { pickBuilding } from './map3d/pick';
 import { Navigator, progress, type Place, type Route } from './nav';
 import { locate } from './rooms';
 import { Schedule } from './schedule';
+import { Trip } from './trip';
+import { TripPanel } from './ui/trip';
 import { ClassesPanel } from './ui/classes';
 import { areas, kindOf, rank, shortName } from './places';
 import { Avatar, Bicycle } from './sim/avatar';
@@ -94,6 +97,9 @@ async function boot() {
   const models = new LandmarkModels(scene, m.buildings, bmesh, bmats, BASE, () => { dirty = true; wake(0.2); });
 
   // ---- state
+  let rerouted = -1e9; // last automatic re-route, in seconds of `time`
+  let tripNext: Place[] = []; // stops still ahead while walking a multi-stop route
+  const trip = new Trip(nav), tripIds = new Set<string>(); let tripShown = false; // the route line on the map is the trip's
   let mode: Mode = 'map', trans = 0, transT = 1, first = false, route: Route | null = null, dest: Place | null = null, off = 0, time = 0, hintT = 0, noSteps = false, gesture = 0, uiT = 0, dirty = true, awake = 1, hover: string | null = null, matches = new Set<string>(), routeW = 1.5, redrawQ = false, revealT = 0;
   const pos = new THREE.Vector3(), head = new THREE.Vector3(), wake = (s = 0.5) => { awake = Math.max(awake, s); };
   /** one more frame for a change that does not move the camera (highlight, hover, labels): drawn at the current resolution, so an idle map does not reallocate its canvas twice */
@@ -113,7 +119,7 @@ async function boot() {
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); ribbon.geometry.dispose(); ribbon.geometry = g; ribbonMat.depthTest = !map; ribbonMat.opacity = map ? 1 : 0.62; wake();
   };
-  const clear = () => { route = null; dest = null; ribbon.visible = pin.visible = false; mini.route = null; mini.dest = null; $('#guide').hidden = true; wake(); };
+  const clear = () => { tripNext = []; route = null; dest = null; ribbon.visible = pin.visible = false; mini.route = null; mini.dest = null; $('#guide').hidden = true; wake(); };
   const clearLine = pavedLine(() => ph, ter);
   const go = (p: Place, ns: boolean, from?: P2) => {
     const to = nav.approach(p), f: P2 = from ?? [player.pos.x, -player.pos.z], x0 = nav.route(f, to, ns), x = x0 && nav.straighten(x0, clearLine); dest = p; noSteps = ns; mini.dest = to; pin.position.set(to[0], surfaceY(...to) + 2.6, -to[1]); pin.visible = true; wake();
@@ -130,6 +136,8 @@ async function boot() {
     onTap: (x, y) => { const id = under3d(x, y); ui.choose(placeOf(id), '', false); if (id) frameSelection(false); wake(); }, onHover: (x, y) => setHover(under3d(x, y)),
     onDouble: (x, y) => { const id = under3d(x, y); if (!id || id.startsWith('area/') || !byId.has(id)) return false; ui.choose(placeOf(id), '', false); frameSelection(true); wake(); return true; },
   }, { ...OVERVIEW, dist: 2100, tilt: 0.62 });
+  // the zoom / compass column on the right: labels under it are skipped. Measured once per window size, since it only moves then.
+  let ctlKey = '', ctlRect: { l: number; t: number; r: number; b: number } | null = null; const ctlBox = () => { const k = `${innerWidth}x${innerHeight}`; if (k !== ctlKey) { ctlKey = k; const r = $('#controls').getBoundingClientRect(); ctlRect = r.width ? { l: r.left - 4, t: r.top - 4, r: r.right, b: r.bottom } : null; } return ctlRect; };
   const items: LabelItem[] = named.map((x) => { const c = centroid(x.outline), k = rank(x); return { id: x.id, text: shortName(x), at: [c[0], Math.max(x.top, x.ridge ?? 0) + 2.5, -c[1]], rank: k, kind: kindOf(x), maxDist: k === 0 ? 3000 : k === 1 ? 1700 : 560 }; });
   for (const a of areas(m)) items.push({ id: `area/${a.name}`, text: a.name, at: [a.at[0], ter.at(a.at[0], -a.at[1]) + 2, -a.at[1]], rank: 1, kind: 'area', maxDist: 900 });
   items.push({ id: 'you', text: 'You', at: [0, 0, 0], rank: 0, kind: 'you', maxDist: 900 }); const labels = new Labels($('#labels'), items);
@@ -160,13 +168,31 @@ async function boot() {
   const shareUrl = (p: Place | null) => { const u = new URL(location.href); u.hash = ''; if (p) u.searchParams.set('place', nav.slugOf(p)); else u.searchParams.delete('place'); return u.pathname + u.search; };
   const ui: Explorer = new Explorer(nav, {
     select: (p, fly) => { pickFx.set(p?.b ? [p.b] : []); hoverFx.set([]); history.replaceState(null, '', shareUrl(p)); if (p && fly) frameSelection(true); wake(); },
-    matches: (ids, frame) => { matches = new Set(ids); if (matchFx.set(ids.map((i) => byId.get(i)!))) redraw(); clearTimeout(revealT); if (frame && ids.length) frameBox(ids.flatMap((i) => byId.get(i)!.outline), 260, 1.7, 0.75); else if (ids.length) revealT = window.setTimeout(() => reveal(ids), 450); }, hover: (id) => setHover(id), clearRoute: clear,
+    matches: (ids, frame) => { matches = new Set(ids); if (matchFx.set(ids.map((i) => byId.get(i)!))) redraw(); clearTimeout(revealT); if (frame && ids.length) frameBox(ids.flatMap((i) => byId.get(i)!.outline), 260, 1.7, 0.75); else if (ids.length) revealT = window.setTimeout(() => reveal(ids), 450); }, hover: (id) => setHover(id), clearRoute: () => { clear(); if (trip.stops.length > 1) tripUI.render(); /* a chosen place keeps the multi-stop line on the map */ }, trip,
     // the phone sheet settled: if it now covers the selected building, bring the building back into the open part of the map
     sheet: (_px, st) => { const b = ui?.selected?.b; if (mode === 'map' && b && st !== 'full' && !tour.on && !onScreen(b)) frameSelection(true); }, walk: (p) => walk(p), from: 'your walking position',
     directions: (p, ns) => {
-      const e = go(p, ns); if (e) return e; const x = route!; frameBox(x.pts, 190, 1.9, 0.7); return { metres: x.length, steps: x.steps, stepFreeKnown: x.stepFreeKnown };
+      const e = go(p, ns); if (e) return e; const x = route!; frameBox(x.pts, 190, 1.9, 0.7); return { metres: x.length, steps: x.steps, stepFreeKnown: x.stepFreeKnown, pts: x.pts };
     },
   });
+
+  // ---- multi-stop route: one line through every stop, each stop labelled; preview and walking leg by leg
+  const tripUI = new TripPanel(trip, {
+    show: (plan, stops) => {
+      tripIds.clear(); for (const p of stops) tripIds.add(p.id);
+      if (!plan || !plan.pts.length) { if (tripShown) { tripShown = false; clear(); } wake(); return; } tripShown = true;
+      const last = stops.at(-1)!, to = nav.approach(last); route = { pts: plan.pts, length: plan.metres, steps: plan.steps, stepFreeKnown: false, gap: 0 }; dest = last; mini.route = route; mini.dest = to;
+      pin.position.set(to[0], surfaceY(...to) + 2.6, -to[1]); pin.visible = true; ribbon.visible = true; drawRoute(plan.pts); $('#gname').textContent = last.name; $('#guide').hidden = mode !== 'play'; wake();
+    },
+    preview: (plan, stops, animate) => {
+      if (mode !== 'map') toMap(); const all = () => frameBox(plan.pts, 190, 1.9, 0.7);
+      if (!animate) { all(); wake(); return; }
+      // fly stop to stop, then show the whole route; any drag or zoom stops the flight (orbit.stop drops the callback)
+      let i = 0; const next = () => { if (i >= stops.length) { all(); wake(); return; } const a = nav.approach(stops[i++]); orbit.flyTo({ x: a[0], z: -a[1], dist: 150, tilt: 0.85 }, () => setTimeout(next, 450)); wake(); }; next();
+    },
+    walk: (stops, ns) => { if (stops.length < 2) return; walk(stops[0], () => { const x = go(stops[1], ns); tripNext = stops.slice(2); if (x) hint(x); }); },
+    select: (p) => ui.choose(p), reducedMotion: () => S.reducedMotion,
+  }, $('#find'));
 
   // ---- Find My Class: the student's own schedule, kept in this browser; routes run between building entrances on the mapped paths
   const classes = new ClassesPanel(new Schedule(), {
@@ -214,14 +240,15 @@ async function boot() {
   /** where the map was before walking, restored on return unless the walk went far from where it started */
   let mapBefore: { pose: Pose; at: P2 } | null = null;
   let walkWait = false;
-  const walk = (p: Place | null) => {
+  const walk = (p: Place | null, then?: () => void) => {
     if (mode !== 'map') return;
-    if (!ph) { if (walkWait) return; walkWait = true; hint('Loading walking…', 30); physics.then(() => { $('#hint').classList.remove('on'); walk(p); }, () => hint('Walking could not load. Check the connection and reload.', 6)).finally(() => (walkWait = false)); return; } snd.start(); snd.rain(S.weather === 'rain' ? 1 : 0); mapBefore = { pose: { ...orbit.cur }, at: [0, 0] };
+    if (!ph) { if (walkWait) return; walkWait = true; hint('Loading walking…', 30); physics.then(() => { $('#hint').classList.remove('on'); walk(p, then); }, () => hint('Walking could not load. Check the connection and reload.', 6)).finally(() => (walkWait = false)); return; } snd.start(); snd.rain(S.weather === 'rain' ? 1 : 0); mapBefore = { pose: { ...orbit.cur }, at: [0, 0] };
     if (p) {
       const a = nav.approach(p); let ok = false; if (player.bike) { player.dismount(); bikeM.root.visible = !!player.bike; }
       for (const R of [0, 1, 2, 3.5, 5, 7]) for (let i = 0; i < (R ? 10 : 1) && !ok; i++) { const x = a[0] + Math.cos(i * 0.628) * R, z = -a[1] + Math.sin(i * 0.628) * R; ok = !nav.buildingAt(x, -z) && player.place(x, z, Math.atan2(p.at[0] - x, -p.at[1] - z)); }
       if (!ok) return hint('There is no clear standing spot mapped beside this building.'); player.grounded = true; clear();
     }
+    then?.();
     const g = route && progress(route, [player.pos.x, -player.pos.z]).rest[1]; if (g) player.heading = player.prevHeading = Math.atan2(g[0] - player.pos.x, -g[1] - player.pos.z);
     if (mapBefore) mapBefore.at = [player.pos.x, player.pos.z]; pos.copy(player.pos); player.prev.copy(player.pos); input.yaw = player.heading; input.pitch = 0.1; begin('enter', 2.6); canvas.focus({ preventScroll: true }); $('#keys').classList.remove('off'); setTimeout(() => $('#keys').classList.add('off'), 12000);
   };
@@ -258,7 +285,7 @@ async function boot() {
   /** photography mode: hides every control and label; the data attribution stays, as its licences require */
   const photo = (on: boolean) => { document.body.classList.toggle('photo', on); $('#photo-exit').hidden = !on; if (on) { ui.choose(null); hint('Photography mode. Press H or use the button to show the interface.', 3); } redraw(); dirty = true; wake(); };
   $('#photo-exit').onclick = () => photo(false); $('#p-photo').onclick = () => { $<HTMLDialogElement>('#dlg-pause').close(); photo(true); };
-  $('#m-map').onclick = toMap; $('#m-walk').onclick = () => walk(null); $('#m-set').onclick = () => show('#dlg-pause'); $('#credits').onclick = () => show('#dlg-credits'); $('#p-look').onclick = look; $('#p-reset').onclick = () => { $<HTMLDialogElement>('#dlg-pause').close(); player.restore(); }; $('#gstop').onclick = clear;
+  $('#m-map').onclick = toMap; $('#m-walk').onclick = () => walk(null); let offlineUI: (() => Promise<void>) | null = null; $('#m-set').onclick = () => { show('#dlg-pause'); offlineUI ??= bindOfflineSettings($('#offline')); void offlineUI(); }; $('#credits').onclick = () => show('#dlg-credits'); $('#p-look').onclick = look; $('#p-reset').onclick = () => { $<HTMLDialogElement>('#dlg-pause').close(); player.restore(); }; $('#gstop').onclick = clear;
   const overview = (): Pose => ({ ...OVERVIEW, dist: innerWidth < innerHeight ? 1350 : OVERVIEW.dist });
   $('#c-north').onclick = () => orbit.face(0); $('#c-tilt').onclick = () => orbit.face(orbit.cur.az, orbit.cur.tilt > 0.15 ? 0 : 0.9); $('#c-in').onclick = () => orbit.flyTo({ dist: orbit.goal.dist / 1.7 }); $('#c-out').onclick = () => orbit.flyTo({ dist: orbit.goal.dist * 1.7 }); $('#c-home').onclick = () => orbit.flyTo(overview());
   // time of day: a short menu rather than cycling through eight presets
@@ -359,13 +386,13 @@ async function boot() {
     ctx?.update(cam.position); models.update(cam.position, dt); if (park.parked.group.visible && park.parked.update(cam.position)) dirty = true;
     r.info.reset(); r.render(scene, cam);
     if (mode === 'map') {
-      labels.move('you', [player.pos.x, player.pos.y + 2.1, player.pos.z]); const f = new Set(matches); if (ui.selected) f.add(ui.selected.id); if (hover) f.add(hover); if (!dbg) labels.update(cam, innerWidth, innerHeight, reach, f, matches.size > 0);
+      labels.move('you', [player.pos.x, player.pos.y + 2.1, player.pos.z]); const f = new Set(matches); if (ui.selected) f.add(ui.selected.id); if (hover) f.add(hover); if (dest) f.add(dest.id); for (const id of tripIds) f.add(id); const pinned = [ui.selected?.id, dest?.id, ...tripIds].filter((v): v is string => !!v), inset = ui.panelInset(), ctl = ctlBox(), block = [inset.left ? { l: 0, t: 0, r: inset.left, b: innerHeight } : inset.bottom ? { l: 0, t: innerHeight - inset.bottom, r: innerWidth, b: innerHeight } : null, ctl].filter((v) => !!v) as { l: number; t: number; r: number; b: number }[]; if (!dbg) labels.update(cam, innerWidth, innerHeight, reach, f, matches.size > 0, pinned, block);
       scaleBar(reach); needle.style.transform = `rotate(${(-orbit.cur.az * 180) / Math.PI}deg)`; const flat = orbit.cur.tilt < 0.15; tiltB.textContent = flat ? '3D' : '2D'; tiltB.setAttribute('aria-label', flat ? 'Tilt the view' : 'Look straight down');
     }
     T1.set(FOUNTAIN.e - cam.position.x, 0, -FOUNTAIN.n - cam.position.z).normalize(); T2.setFromMatrixColumn(cam.matrixWorld, 0); snd.update(dt, mode === 'play' ? Math.hypot(pos.x - FOUNTAIN.e, pos.z + FOUNTAIN.n) : 999, bk, T1.dot(T2));
     if ((ambT -= dt) <= 0) { ambT = 0.5; roadD = mode === 'play' ? roadDist(pos.x, -pos.z) : 999; } snd.ambient(dt, roadD, mode === 'play' && !sky.dark && S.weather !== 'rain' && S.weather !== 'fog'); if (!onMap && hintT > 0 && (hintT -= dt) <= 0) $('#hint').classList.remove('on');
     uiT += dt; if (uiT > 0.15 && mode === 'play') { uiT = 0; const inside = nav.buildingAt(pos.x, -pos.z); let near = inside; if (!near) { let bd = 14; for (const x of named) { if (x.style === 'canopy') continue; for (const o of x.outline) { const d = Math.hypot(o[0] - pos.x, o[1] + pos.z); if (d < bd) { bd = d; near = x; } } } } const quad = Math.abs(pos.x - 7) < 18 && Math.abs(pos.z + 5) < 15; $('#where').textContent = quad ? 'Main Quad' : near ? near.name.replace(/^Building /, '') : ''; if (S.minimap) mini.drawMini(); dev.text(r, cam, pos, player.heading, forest.nearCount, near ? `${near.id} ${near.name}` : 'none');
-      if (route && dest) { const g = progress(route, [pos.x, -pos.z]); $('#gturn').textContent = g.turn; $('#gdist').textContent = `${Math.round(g.remaining)} m`; const e = pin.position; if (Math.hypot(e.x - pos.x, e.z - pos.z) < 3.2) { hint(nav.verified(dest) ? `You have arrived at the ${dest.name}.` : `You have reached the mapped path nearest ${dest.name}.`, 5); clear(); } else if (g.off > 7) { off += 0.15; if (off > 1) { off = 0; const x = go(dest, noSteps); if (x) hint(x); } } else { off = 0; mini.route = { ...route, pts: g.rest }; drawRoute(g.rest); } } }
+      if (route && dest) { const g = progress(route, [pos.x, -pos.z]); $('#gturn').textContent = g.turn === 'Continue to the marker' ? (nav.verified(dest) ? `${dest.sub} ahead` : 'Entrance not documented: head for the marker') : g.turn; $('#gdist').textContent = `${Math.round(g.remaining)} m`; const e = pin.position; if (Math.hypot(e.x - pos.x, e.z - pos.z) < 3.2 && tripNext.length) { const nx = tripNext.shift()!, was = dest.name; const x = go(nx, noSteps); hint(x ?? `Reached ${was}. Next: ${nx.name}`, 4); } else if (Math.hypot(e.x - pos.x, e.z - pos.z) < 3.2) { hint(nav.verified(dest) ? `You have arrived at the ${dest.name}.` : `You have reached the mapped path nearest ${dest.name}.`, 5); clear(); } else if (g.off > 7) { off += 0.15; /* this block runs every 0.15 s */ if (off > 1.2 && time - rerouted > 4) { off = 0; rerouted = time; const x = go(dest, noSteps); hint(x ?? 'Off the route. New route from here.', 3); } } else { off = 0; mini.route = { ...route, pts: g.rest }; drawRoute(g.rest); } } }
     else if (mode === 'map') dev.text(r, cam, pos, player.heading, forest.nearCount, hover ?? 'none');
   };
   // static scenery: work out each local matrix once instead of on every frame (measured: about 0.9 ms of CPU per frame for 1,100 objects).
@@ -380,7 +407,7 @@ async function boot() {
   if (asked) { linked = nav.bySlug(asked); if (!linked) setTimeout(() => hint(`That link names a place we don't have (“${asked.slice(0, 40)}”). Showing the whole campus.`, 6), 900); }
   else try { if (location.hash.length > 1) linked = nav.search(decodeURIComponent(location.hash.slice(1)))[0]?.place ?? null; } catch { /* malformed link */ }
   setTimeout(() => { $('#load').classList.add('gone'); setTimeout(() => ($('#load').hidden = true), 750); if (linked) ui.choose(linked); else if (!ui.selected) orbit.flyTo(overview()); }, 60);
-  if (params.has('test')) Object.assign(window, { __sim: { get ph() { return ph; }, physics, frozen, player, nav, cam, m, ter, b, r, dev, hl: { hover: hoverFx, pick: pickFx, match: matchFx }, models, park, furn, rain, classes, root: scene, setQuality, setWeather: (w: typeof S.weather) => { S.weather = w; sky.setWeather(w); }, setClock: (h: number, today = false) => { S.clock = h; S.realSun = today; setClock(); }, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get jetOn() { return jetOn; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, tour, startTour, viewOf: (n: string) => { const p = nav.search(n)[0]?.place; return p?.b ? viewOf(p) : null; }, viewCache, crowns, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
+  if (params.has('test')) Object.assign(window, { __sim: { get trip() { return { stops: trip.stops.map((p) => p.name), next: tripNext.map((p) => p.name), shown: tripShown, line: ribbon.visible, dest: dest?.name ?? null }; }, get pin() { return [pin.position.x, pin.position.z]; }, get ph() { return ph; }, physics, frozen, player, nav, cam, m, ter, b, r, dev, hl: { hover: hoverFx, pick: pickFx, match: matchFx }, models, park, furn, rain, classes, root: scene, setQuality, setWeather: (w: typeof S.weather) => { S.weather = w; sky.setWeather(w); }, setClock: (h: number, today = false) => { S.clock = h; S.realSun = today; setClock(); }, input, orbit, labels, ui, sky, forest, ctx, walk: () => walk(null), walkAt: (n: string) => walk(nav.search(n)[0]?.place ?? null), toMap, go: (n: string) => { const p = nav.search(n)[0]?.place; return p ? go(p, false) : 'none'; }, view: (p: number[] | null, t?: number[]) => { dbg = p && t ? { p: new THREE.Vector3(...(p as [number, number, number])), t: new THREE.Vector3(...(t as [number, number, number])) } : null; dirty = true; labels.show(!dbg && mode === 'map'); wake(); }, yaw: (v: number, p = 0.1) => { input.yaw = v; input.pitch = p; }, get mode() { return mode; }, get frames() { return frames; }, get hover() { return hover; }, get idle() { return still; }, get jetOn() { return jetOn; }, get route() { return route; }, aim: () => (route ? (progress(route, [player.pos.x, -player.pos.z]).rest.find((p) => Math.hypot(p[0] - player.pos.x, p[1] + player.pos.z) > 0.8) ?? null) : null), setTime, tour, startTour, viewOf: (n: string) => { const p = nav.search(n)[0]?.place; return p?.b ? viewOf(p) : null; }, viewCache, crowns, layers: { ground: groundNear, groundFar, buildings: bmesh, props: props.group, lots, sports: fields, forestNear: forest.near.flatMap((n) => [n.leaf, n.wood]), forestFar: forest.far, forestAround: forest.around, under: under.group, ctx: ctx?.group, sky: sky.mesh } } });
 }
 
 boot().catch((e: unknown) => { if (e instanceof NoWebGL) return flat(params.has('2d') ? 'Flat map.' : FLAT_NOTICE).catch(fail); fail(e); $('#useflat').hidden = false; });

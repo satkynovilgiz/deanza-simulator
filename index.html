@@ -2,10 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="An interactive 3D map of De Anza College in Cupertino. Search buildings, see routes and walk the campus. Independent student project.">
 <title>De Anza Simulator</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 30V15a12 12 0 0 1 24 0v15h-6V16a6 6 0 0 0-12 0v14z' fill='%23a34a32'/></svg>">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/src/ui/style.css">
 </head>
 <body>
@@ -17,7 +20,7 @@
 
 <main id="explore" hidden>
   <section id="find" role="search">
-    <div id="box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4.5 4.5"/></svg><input id="q" type="text" role="combobox" aria-label="Search De Anza College" aria-expanded="false" aria-controls="results" aria-autocomplete="list" placeholder="Search De Anza College" autocomplete="off" spellcheck="false" enterkeyhint="search"><button id="qclear" type="button" aria-label="Clear search" hidden>×</button></div>
+    <div id="box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4.5 4.5"/></svg><input id="q" type="text" role="combobox" aria-label="Search De Anza College" aria-expanded="false" aria-controls="results" aria-autocomplete="list" placeholder="Search De Anza College" autocomplete="off" spellcheck="false" enterkeyhint="search"><button id="qclear" type="button" aria-label="Clear search" class="icon-btn" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>
     <div id="chips" role="group" aria-label="Browse by category"></div>
     <ul id="results" role="listbox" aria-label="Places" hidden></ul>
     <article id="place" aria-live="polite" hidden></article>
@@ -45,7 +48,7 @@
 <div id="hud" hidden>
   <div id="where" aria-live="off"></div>
   <canvas id="mini" width="168" height="168" aria-hidden="true"></canvas>
-  <div id="guide" hidden><div><strong id="gname"></strong><span id="gturn"></span></div><span id="gdist"></span><button id="gstop" aria-label="Cancel route">×</button></div>
+  <div id="guide" hidden><div><strong id="gname"></strong><span id="gturn"></span></div><span id="gdist"></span><button id="gstop" class="icon-btn" aria-label="Cancel route"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>
   <div id="keys">WASD move · Shift run · drag to look · B bike · M map</div>
 </div>
 <div id="touch" hidden>
@@ -63,6 +66,7 @@
   <header><h2 id="pause-h">Settings</h2><button class="close" id="resume">Done</button></header>
   <div class="row"><button id="p-look">Customize character</button><button id="p-reset">Restore last safe position</button></div>
   <form id="settings">
+    <label>Theme <select name="theme"><option value="auto">Automatic (system)</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
     <label>Graphics <select name="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
     <label>Time of day <select name="time"><option value="dawn">Early morning</option><option value="morning">Morning</option><option value="midday">Midday</option><option value="afternoon">Afternoon</option><option value="golden">Golden hour</option><option value="sunset">Sunset</option><option value="dusk">Blue hour</option><option value="night">Night</option></select></label>
     <label>Clock <input type="range" name="clock" min="5" max="22" step="0.25" aria-describedby="light-note"> <output id="clock-out" for="clock"></output></label>
@@ -81,6 +85,7 @@
     <label class="check"><input type="checkbox" name="treeMotion"> Trees move in the wind</label>
     <button type="button" id="p-photo">Photography mode (H)</button>
   </form>
+  <section id="offline" aria-labelledby="off-h"><h3 id="off-h">Offline use</h3><p class="off-state" aria-live="polite">Checking…</p><progress hidden></progress><div class="row"><button type="button" class="off-get" hidden>Download 3D map</button><button type="button" class="off-del" hidden>Remove 3D download</button><button type="button" class="off-clear" hidden>Clear saved map files</button></div><p class="note">Your classes, saved places and settings stay in this browser either way; removing the 3D download does not touch them.</p></section>
   <details><summary>Controls</summary><p><strong>Map:</strong> drag to move · wheel or pinch to zoom · right-drag, Shift-drag or two fingers to rotate and tilt · arrows or WASD move · Q and E rotate · + and − zoom · / search · N north · M walk.</p><p><strong>Walking:</strong> WASD or arrows move · Shift run · Space jump · B bike · E interact · G wave · V first/third person · M back to the map · R restore position · Esc settings · Mouse wheel zoom. Cycling here is a game mechanic, not guidance about where bikes are allowed on campus.</p></details>
 </dialog>
 
