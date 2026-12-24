@@ -62,7 +62,10 @@ const sections = {
       const imgs = await p.evaluate(() => [...document.images].filter((i) => i.complete && i.naturalWidth === 0).map((i) => i.src.slice(-40)));
       const ctl = { search: await hit(p, '#q'), settings: await hit(p, '#m-set'), zoom: await hit(p, phone ? '#c-home' : '#c-in'), classes: await hit(p, '#classbtn') };
       await p.screenshot({ path: `${OUT}/sweep-${w}x${h}.png` });
-      await p.fill('#q', 'library'); await p.waitForTimeout(300); await p.keyboard.press('Enter'); await p.waitForSelector('#place:not([hidden])', { timeout: 10000 }).catch(() => 0); await p.waitForTimeout(900);
+      await p.fill('#q', 'library'); await p.waitForTimeout(300); await p.keyboard.press('Enter'); await p.waitForSelector('#place:not([hidden])', { timeout: 10000 }).catch(() => 0);
+      // the camera flies to the building first; the screenshot waits until it has stopped (labels cross-fade during the flight)
+      for (let t = 0, last = null; t < 40; t++) { const c = await p.evaluate(() => __sim.cam.position.toArray()); if (last && Math.hypot(c[0] - last[0], c[1] - last[1], c[2] - last[2]) < 0.05) break; last = c; await p.waitForTimeout(250); }
+      await p.waitForTimeout(400);
       const card = { directions: await hit(p, '#place .acts button.primary'), close: await hit(p, '#place button[aria-label="Close place"]') };
       await p.screenshot({ path: `${OUT}/sweep-${w}x${h}-card.png` });
       const over = await overflow(p);
