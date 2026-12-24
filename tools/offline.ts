@@ -26,7 +26,8 @@ export function manifestOf(dir: string): OfflineManifest {
 export function offline(): Plugin {
   let cfg: ResolvedConfig;
   return {
-    name: 'offline-sw', apply: 'build',
+    // the site build only: the SSR builds behind npm run models and models:check bundle Node tools, not the site
+    name: 'offline-sw', apply: (_c, env) => env.command === 'build' && !env.isSsrBuild,
     configResolved(c) { cfg = c; },
     async closeBundle() {
       const out = cfg.build.outDir, m = manifestOf(out);
