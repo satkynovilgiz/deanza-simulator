@@ -12,7 +12,7 @@ describe('what is cached automatically and what is the optional 3D download', ()
   it('puts Three.js, the 3D app, physics, terrain, textures, models and the surroundings in the 3D download', () => {
     for (const p of ['assets/main-D9jlo9Vr.js', 'assets/three-CLE30iUo.js', 'assets/GLTFLoader-CfyU0oau.js', 'assets/rapier-Bqh4q5yv.js', 'assets/rapier_wasm3d_bg-C6GCbKVJ.wasm', 'world/height.bin', 'world/surf1.webp', 'world/surf2.webp', 'tex/grass.webp', 'models/library.glb', 'context/near.webp']) expect(tierOf(p), p).toBe('pack');
   });
-  it('never caches the worker itself or source maps', () => { expect(tierOf('sw.js')).toBeNull(); expect(tierOf('assets/main-x.js.map')).toBeNull(); });
+  it('never caches the worker itself, source maps or the link-preview image', () => { expect(tierOf('sw.js')).toBeNull(); expect(tierOf('assets/main-x.js.map')).toBeNull(); expect(tierOf('social-preview.jpg')).toBeNull(); });
   it('a chunk whose name only starts like a 3D one stays in the core', () => { expect(tierOf('assets/mainframe.js')).toBe('core'); expect(tierOf('assets/threeish-x.js')).toBe('core'); });
 });
 

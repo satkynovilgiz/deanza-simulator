@@ -16,8 +16,9 @@ export const obsolete = (keys: string[], v: string) => keys.filter((k) => k.star
  *  asked for. Everything else (the page, the first module, the 2D map, Find My Class, the campus data) is the core, cached on the
  *  first visit. */
 const PACK = [/^assets\/(main|three|GLTFLoader|rapier)[-_][\w-]+\.(js|wasm)$/, /^world\/(height\.bin|surf\d*\.webp)$/, /^(tex|models|context)\//];
-/** never cached: the worker itself is fetched by the browser, and source maps are for developers */
-const SKIP = [/^sw\.js$/, /\.map$/];
+/** never cached: the worker itself is fetched by the browser, source maps are for developers, and the link-preview image is for
+ *  other sites' previews, not for the map */
+const SKIP = [/^sw\.js$/, /\.map$/, /^social-preview\.jpg$/];
 export function tierOf(path: string): Tier | null { if (SKIP.some((r) => r.test(path))) return null; return PACK.some((r) => r.test(path)) ? 'pack' : 'core'; }
 
 /** the cached path for a request inside `scope`: query and hash dropped, the root is index.html; null outside the scope */
