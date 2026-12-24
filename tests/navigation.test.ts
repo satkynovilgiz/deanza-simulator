@@ -40,7 +40,7 @@ describe('search confidence', () => {
   });
   it('lists services as services, and returns nothing for unknown codes', () => {
     const r = nav.search('Restrooms'); expect(r.length).toBeGreaterThan(3); expect(r.every((h) => h.conf === 'service')).toBe(true);
-    // search is looser than Find My Class: S999 is offered as "probably" S9 (tests/world.test.ts), still never as a room
+    // S999 is offered as "probably" S9 (tests/world.test.ts), never as a room; Find My Class reads it the same way (tests/schedule.test.ts)
     expect(nav.search('S999').every((h) => h.conf === 'inferred' && /not verified/.test(h.note))).toBe(true); expect(nav.search('Z12')).toEqual([]);
   });
   it('locate() accepts the same spellings as search', () => {

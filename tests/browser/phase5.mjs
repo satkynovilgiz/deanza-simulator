@@ -58,7 +58,7 @@ try {
   ok('classes are created', (await p.evaluate(() => __sim.classes.sched.items.length)) === 3);
   await p.click('#classes .tabs button:nth-child(2)');
   const s35 = p.locator('#classes .cls', { hasText: 'PHYS 4B' }).first(); ok('S35: building likely, room not verified', ((await s35.locator('.conf').textContent()) === 'Building only') && ((await s35.locator('.fine').textContent()) ?? '').includes('not verified'));
-  const s999 = p.locator('#classes .cls', { hasText: 'Mystery' }); ok('S999 stays unverified and off the map', (await s999.locator('.conf').textContent()) === 'Not found' && (await s999.getByRole('button', { name: /Show/ }).count()) === 0);
+  const s999 = p.locator('#classes .cls', { hasText: 'Mystery' }); ok('S999 is only a likely building (S9, as search says), never a placed room', (await s999.locator('.conf').textContent()) === 'Building only' && /Neither the building nor the room is verified/.test(await s999.textContent()) && /S9/.test(await s999.textContent()));
   const leg = (await p.locator('#classes .leg').allTextContents()).find((t) => t.includes('walk')) ?? ''; const mm = /About (\d+) min walk \((\d+) m\), estimated/.exec(leg);
   ok('walking time between classes is estimated from route length', !!mm && Math.abs(+mm[1] - Math.ceil(+mm[2] / 1.3 / 60)) <= 0 && leg.includes('10 min between classes'), leg.slice(0, 90));
   await p.selectOption('#classes .foot select', '1'); const slow = (await p.locator('#classes .leg').allTextContents()).find((t) => t.includes('walk')) ?? ''; const ms = /About (\d+) min walk \((\d+) m\)/.exec(slow);

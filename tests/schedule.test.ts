@@ -135,7 +135,17 @@ describe('rooms', () => {
     expect(buildingFromCode(nav, 'ATC 120')?.ref).toBe('ATC'); expect(buildingFromCode(nav, 'L74')?.ref).toBe('L7');
   });
   it('leaves codes that fit no mapped building unknown', () => {
-    for (const c of ['S999', 'Z12', 'S3', '']) { const r = locate(nav, c); expect(r.confidence, c).toBe('unknown'); expect(r.place, c).toBeNull(); }
+    for (const c of ['Z12', 'S3', 'ZZ999', '']) { const r = locate(nav, c); expect(r.confidence, c).toBe('unknown'); expect(r.place, c).toBeNull(); }
+  });
+  it('reads an unusual code the way search does (S999 → probably S9), saying neither building nor room is verified', () => {
+    const r = locate(nav, 'S999'); expect(r.confidence).toBe('building'); expect(r.how).toBe('code'); expect(r.place?.b?.ref).toBe('S9');
+    expect(r.message).toMatch(/usual room-code pattern/); expect(r.message).toMatch(/Neither the building nor the room is verified/);
+  });
+  it('agrees with search on which building a room code points to', () => {
+    for (const c of ['S35', 'S999', 'L74', 'ATC120', 'PE15', 'E21', 'Z12', 'S3', 'MLC250']) {
+      const hit = nav.search(c).find((h) => h.conf === 'inferred' || h.conf === 'room'), r = locate(nav, c);
+      expect(r.place?.id ?? null, c).toBe(hit?.place.id ?? null);
+    }
   });
   it('uses a building the student chose, and flags a code that disagrees', () => {
     const lib = nav.search('Library')[0].place, r = locate(nav, 'S35', lib); expect(r.place).toBe(lib); expect(r.how).toBe('chosen'); expect(r.message).toMatch(/looks like S3/);
