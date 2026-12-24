@@ -17,6 +17,8 @@ Local frame: 1 unit = 1 m, +X east, −Z north, transverse Mercator centred on 3
 
 Not inspected: the college's virtual tour page and any other campus simulator. `deanza.edu` refused automated fetches.
 
+Offline copies (Phase 6): the app caches only files in this repository: its own code, models and textures, the public-domain USGS and NAIP derivatives, and the ODbL OpenStreetMap derivatives (credited on the map). No third-party tiles or photos are cached. Parking, crosswalks outside the campus and parked cars remain illustrative; nothing in the map is live data.
+
 ## What the confidence labels mean (`docs/feature-inventory.json`)
 - **measured**: taken from lidar or a footprint that agrees with lidar
 - **source-supported**: visible in a reference photo
