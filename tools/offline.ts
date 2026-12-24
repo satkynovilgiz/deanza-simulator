@@ -7,7 +7,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'rolldown';
 import type { Plugin, ResolvedConfig } from 'vite';
-import { tierOf, total, type OfflineFile, type OfflineManifest } from '../src/offline/plan';
+import { tierOf, total, type OfflineFile, type OfflineManifest } from '../src/offline/plan.ts';
 
 /** the automatic part must stay small: a build that would cache more than this on a first visit fails instead */
 export const CORE_LIMIT = 700_000;

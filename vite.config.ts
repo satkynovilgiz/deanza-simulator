@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vitest/config';
-import { offline } from './tools/offline';
+import { offline } from './tools/offline.ts';
 
 /** Rapier's compatibility build inlines its 3.1 MB WebAssembly as a base64 string (4.1 MB of text that gzips poorly and has to be
  *  decoded on the main thread). For production builds, point its loader at the .wasm file the same package ships, which the browser
