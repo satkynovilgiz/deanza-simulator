@@ -50,7 +50,9 @@ Against 479c349 (1,927.06 kB gzip): start-up −86.1 %, total −21.8 %. What gr
 priority, multi-stop routes, weekly planning, the calendar reader (in the Find My Class chunk) and the offline client (in the entry).
 Offline: core 11 files, 424 kB, cached on the first visit; optional 3D download 52 files, 15.9 MB.
 
-JavaScript heap after garbage collection, 66 building-card openings at 1280×720 (`test:phase6 -- a11y`): 17.8 → 18.1 → 18.8 MB.
+JavaScript heap after garbage collection, 126 building-card openings at 1280×720: 18.38 → 18.41 → 18.48 MB. Heap snapshots show no
+detached DOM nodes and no growth over the second batch of 60 (198.85 → 198.84 MB); the first rise is V8 compiling code and Chrome's own
+performance-timing and undo records.
 
 ## Frame times
 
