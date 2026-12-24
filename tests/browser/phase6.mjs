@@ -49,6 +49,27 @@ async function privateSite(port) {
   return { SITE: `http://localhost:${port}/`, site, deploy, st, close, dir };
 }
 const sections = {
+  /** Labels during a camera flight: never two overlapping (a dropped label leaves at once instead of fading out where it was), and
+   *  ordinary labels never under the search box, category chips or Map/Walk switch. Sampled every 100 ms through a flight. */
+  async labelflight() {
+    const probe = (p) => p.evaluate(() => {
+      const top = ['#box', '#chips', '#modes'].map((q) => document.querySelector(q)?.getBoundingClientRect()).filter((r) => r && r.width);
+      const ls = [...document.querySelectorAll('#labels .lb')].filter((e) => { const s = getComputedStyle(e); return s.visibility !== 'hidden' && +s.opacity > 0.05; }).map((e) => ({ t: e.textContent.trim(), sel: e.classList.contains('sel'), r: e.querySelector('span').getBoundingClientRect() }));
+      const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom, ov = [], under = [];
+      for (let i = 0; i < ls.length; i++) { for (let j = i + 1; j < ls.length; j++) if (hit(ls[i].r, ls[j].r)) ov.push(`${ls[i].t} × ${ls[j].t}`); if (!ls[i].sel && top.some((t) => hit(ls[i].r, t))) under.push(ls[i].t); }
+      return { n: ls.length, ov, under };
+    });
+    for (const [w, h] of [[1440, 900], [320, 568]]) {
+      const p = await open('?test=1', { viewport: { width: w, height: h }, ...(w < 1024 ? PHONE : {}) }); await p.waitForFunction(() => document.querySelector('#load').hidden, null, { timeout: 120000 }); await p.waitForTimeout(800);
+      const ov = new Set(), under = new Set(); let seen = 0; const take = async () => { const r = await probe(p); r.ov.forEach((o) => ov.add(o)); r.under.forEach((u) => under.add(u)); seen = Math.max(seen, r.n); };
+      await take(); await p.fill('#q', 'library'); await p.waitForTimeout(250); await p.keyboard.press('Enter');
+      for (let i = 0; i < 40; i++) { await take(); await p.waitForTimeout(100); }
+      ok(`${w}×${h}: labels were shown during the flight`, seen > 0, `${seen}`);
+      ok(`${w}×${h}: no two labels overlap at any point of a camera flight`, !ov.size, [...ov].slice(0, 3).join(' | '));
+      ok(`${w}×${h}: no ordinary label under the search box, chips or Map/Walk switch`, !under.size, [...under].join(', '));
+      await p.context().close();
+    }
+  },
   /** The release sweep: seven window sizes in Chrome (emulated phones and tablets, not physical devices). For each: console errors,
    *  failed requests, broken images, sideways overflow, the essential controls reachable, and a screenshot with and without a
    *  building card. Plus the flat map at a phone and a desktop size. */

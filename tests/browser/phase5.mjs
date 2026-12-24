@@ -58,10 +58,11 @@ try {
   ok('classes are created', (await p.evaluate(() => __sim.classes.sched.items.length)) === 3);
   await p.click('#classes .tabs button:nth-child(2)');
   const s35 = p.locator('#classes .cls', { hasText: 'PHYS 4B' }).first(); ok('S35: building likely, room not verified', ((await s35.locator('.conf').textContent()) === 'Building only') && ((await s35.locator('.fine').textContent()) ?? '').includes('not verified'));
-  const s999 = p.locator('#classes .cls', { hasText: 'Mystery' }); ok('S999 stays unverified and off the map', (await s999.locator('.conf').textContent()) === 'Not found' && (await s999.getByRole('button', { name: /Show/ }).count()) === 0);
-  const leg = (await p.locator('#classes .leg').allTextContents()).find((t) => t.includes('walk')) ?? ''; const mm = /About (\d+) min walk \((\d+) m\), estimated/.exec(leg);
+  const s999 = p.locator('#classes .cls', { hasText: 'Mystery' }); ok('S999 is only a likely building (S9, as search says), never a placed room', (await s999.locator('.conf').textContent()) === 'Building only' && /Neither the building nor the room is verified/.test(await s999.textContent()) && /S9/.test(await s999.textContent()));
+  // the PHYS 4B (S35) → Lab (ATC120) leg, the one with a 10-minute break; since 41d1168 the S999 class has a likely building and a leg too
+  const legOf = async () => (await p.locator('#classes .leg').allTextContents()).find((t) => t.includes('walk') && t.includes('between classes')) ?? '', leg = await legOf(); const mm = /About (\d+) min walk \((\d+) m\), estimated/.exec(leg);
   ok('walking time between classes is estimated from route length', !!mm && Math.abs(+mm[1] - Math.ceil(+mm[2] / 1.3 / 60)) <= 0 && leg.includes('10 min between classes'), leg.slice(0, 90));
-  await p.selectOption('#classes .foot select', '1'); const slow = (await p.locator('#classes .leg').allTextContents()).find((t) => t.includes('walk')) ?? ''; const ms = /About (\d+) min walk \((\d+) m\)/.exec(slow);
+  await p.selectOption('#classes .foot select', '1'); const slow = await legOf(); const ms = /About (\d+) min walk \((\d+) m\)/.exec(slow);
   ok('walking speed changes the estimate', !!ms && +ms[1] === Math.ceil(+ms[2] / 1.0 / 60) && +ms[1] >= +mm[1], slow.slice(0, 40));
   await p.locator('#classes .leg button').first().click(); await p.waitForTimeout(500); ok('route between two classes is drawn on the map', await p.evaluate(() => !!__sim.route && __sim.route.length > 50));
   await s35.getByRole('button', { name: /Edit/ }).click(); await p.fill('#classes input[name=room]', 'S36'); await p.click('#classes .cform .primary'); ok('a class can be edited', (await p.evaluate(() => __sim.classes.sched.items.find((x) => x.course === 'PHYS 4B')?.room)) === 'S36');

@@ -45,7 +45,7 @@ export function parseQuery(q: string, isBuilding: (code: string) => boolean = ()
  * Reads the building from a room code. Pattern used: a building code ending in a digit is followed by a one-digit room number
  * (S35 → S3, room 5; L74 → L7, room 4); a letters-only code is followed by two or three digits (ATC120 → ATC). This is the pattern of the
  * examples in the brief and of the codes on the campus map, not an official rule, so the result is only ever "building likely".
- * Codes that fit neither (S999) stay unknown.
+ * Codes that fit neither (S999) are left to `buildingFromPrefix`.
  */
 export function buildingFromCode(nav: Navigator, code: string): { place: Place; ref: string; room: string } | null {
   const k = norm(code); if (!k) return null;
@@ -57,15 +57,27 @@ export function buildingFromCode(nav: Navigator, code: string): { place: Place; 
   return null;
 }
 
+/** The looser reading search uses (`Navigator.search`), for codes the usual pattern does not fit: the longest building code at the
+ *  start, followed by digits (S999 → S9). Shared so that search and Find My Class always give the same answer. */
+export function buildingFromPrefix(nav: Navigator, code: string): { place: Place; ref: string; room: string } | null {
+  const k = norm(code).toLowerCase();
+  for (let c = k.length - 1; c >= 1; c--) {
+    const pre = k.slice(0, c); if (!/\d|[a-z]{2}/.test(pre)) break; if (!/^\d/.test(k.slice(c))) continue;
+    const place = nav.places.find((p) => p.b && p.keys.includes(pre)); if (place) return { place, ref: pre.toUpperCase(), room: k.slice(c).toUpperCase() };
+  }
+  return null;
+}
+
 /** where to send a student for `code`, optionally in a building they chose */
 export function locate(nav: Navigator, code: string, chosen?: Place | null, rooms: RoomRecord[] = ROOMS): Located {
   const k = parseQuery(code, (c) => nav.places.some((p) => p.keys.includes(c.toLowerCase()))).code.toUpperCase().replace(/[^A-Z0-9]/g, ''), rec = rooms.find((r) => norm(r.room) === k);
   if (rec) { const place = nav.places.find((p) => p.id === rec.building) ?? null; if (place) return { place, confidence: 'room', how: 'record', record: rec, message: `Room ${k} ${rec.confidence === 'verified' ? 'is placed from' : 'is reported by'} ${rec.source} (checked ${rec.checked}).` }; }
-  const guess = k ? buildingFromCode(nav, k) : null;
+  const guess = k ? buildingFromCode(nav, k) : null, loose = k && !guess ? buildingFromPrefix(nav, k) : null;
   if (chosen) {
     const clash = guess && guess.place !== chosen ? ` The code looks like ${guess.ref}; check your schedule.` : '';
     return { place: chosen, confidence: 'building', how: 'chosen', message: `You chose ${chosen.name}. Where room ${k || '(none)'} is inside it is not verified, so directions end at the building's ${nav.verified(chosen) ? 'documented entrance' : 'nearest mapped approach'}.${clash}` };
   }
   if (guess) return { place: guess.place, confidence: 'building', how: 'code', message: `${k} is probably room ${guess.room} of ${guess.place.name === guess.ref ? guess.ref : `${guess.ref} (${guess.place.name})`}: room codes start with the building code. The room's position inside is not verified, so directions end at the building's ${nav.verified(guess.place) ? 'documented entrance' : 'nearest mapped approach'}.` };
+  if (loose) return { place: loose.place, confidence: 'building', how: 'code', message: `${k} does not follow the usual room-code pattern, but it starts with ${loose.ref}, so it is probably in ${loose.place.name === loose.ref ? loose.ref : `${loose.ref} (${loose.place.name})`}. Neither the building nor the room is verified: check the code on your schedule. Directions end at the building's ${nav.verified(loose.place) ? 'documented entrance' : 'nearest mapped approach'}.` };
   return { place: null, confidence: 'unknown', how: 'none', message: k ? `Room ${k} could not be matched to a mapped building. Choose the building yourself, or check the code on your schedule.` : 'No room entered. Choose a building to see it on the map.' };
 }

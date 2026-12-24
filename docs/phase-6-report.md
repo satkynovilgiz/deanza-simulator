@@ -17,7 +17,7 @@ Phones and tablets were **emulated** in Chrome; no physical device was used.
 | 7 | Classroom navigation | Completed | bc89978, bcaf4b4 |
 | 8 | Find My Class and calendar | Completed | d87ac0c, 73dbb17, 8305913 |
 | 9 | Offline and PWA | Completed | 2e0c42c, 95dc308 |
-| 10 | QA and release | Completed | 4e37efc, 78d3e7e, 0d85106, d4a3f29, 662d479, and the documentation commit |
+| 10 | QA and release | Completed | 4e37efc, 78d3e7e, 0d85106, d4a3f29, 662d479, 0efb28a; follow-ups 41d1168, c390890 |
 
 f978710 restored line endings that edits on Windows had changed in 28 files (no content change).
 
@@ -38,6 +38,11 @@ f978710 restored line endings that edits on Windows had changed in 28 files (no 
 - **Model tools broken** (0d85106): since 2e0c42c the offline plugin also ran in the SSR builds behind `npm run models` and
   `npm run models:check`, which then failed. Found during the final verification.
 - **Sweep screenshots mid-flight** (662d479): the card screenshots were taken while the camera was still flying in.
+- **Search and Find My Class disagreed on unusual room codes** (41d1168): S999 was "probably S9" in search but "not found" in
+  Find My Class. Decision by the project owner: both infer the building, with wording that neither building nor room is verified.
+- **Labels overlapping during flights and under the search box** (c390890): a dropped label kept fading out where it was while
+  the map moved; and the search box, chips and Map/Walk switch were not kept clear. Same probe before and after: overlapping
+  pairs 1 → 0 (1440×900 and 320×568), labels under the top controls at 320×568 3 → 0.
 
 ## Bundle sizes
 
@@ -63,27 +68,30 @@ Medium, 1280×720 (details in `docs/performance.md`):
 | Walking at the spawn point | 70.7 ms, 1.53 M triangles | 50.7 ms, 1.20 M triangles |
 
 Memory: GPU geometries and textures level off over five rounds of switching quality, weather, lighting and Map/Walk (test:phase6
-`static` and the leak check). JavaScript heap after garbage collection over 66 building-card openings: 17.8 → 18.1 → 18.8 MB, under
-the test's limit but growing slightly (about 0.4 MB per 30 openings); not investigated further.
+`static` and the leak check). JavaScript heap after garbage collection over 126 building-card openings: 18.38 → 18.41 → 18.48 MB.
+Heap snapshots: no detached DOM nodes; the second batch of 60 openings added nothing (198.85 → 198.84 MB). The small rise during
+the first batch is V8 compiling code as it warms up and Chrome's own performance-timing and text-field undo records, not a leak.
 
-## Test results (final run, 2026-12-24)
+## Test results (final run, 2026-12-24, at c390890 plus the phase5 leg selection)
 
 | Check | Result |
 |---|---|
 | `npm run typecheck`, `npm run lint` | clean |
-| `npm test` | 247 of 247 in 21 files (baseline 103 in 13) |
+| `npm test` | 249 of 249 in 21 files (baseline 103 in 13) |
 | `npm run build` | clean; one remaining warning: Three.js's prebuilt core is a single 610 kB module |
 | `npm run test:map` | all passed |
 | `npm run test:browser` | all passed |
 | `npm run test:descent` | 0 of 20 descents touched a crown or wall |
-| `npm run test:phase4` | all passed |
+| `npm run test:phase4` | all passed (one intermittent failure, see below; 3 of 3 reruns passed) |
 | `npm run test:phase5` | all passed |
-| `npm run test:phase6` | 376 of 376 |
+| `npm run test:phase6` | 382 of 382 |
 | `npm run models:check` | 2 models, 0 errors (after 0d85106) |
 
 Known intermittent results, kept as they are rather than loosened:
 - test:phase6 stopped once on a `page.fill` timeout (161 checks passed before it); the rerun passed 376/376.
 - The GPU leak check's growth limit was exceeded once (+12 geometries) during Task 06; reruns +3 and +1.
+- test:phase4 "a click during a flight stops it at once" failed once in the final full run (it checks the flight is still running
+  250 ms after it starts, while the machine was busy); 3 of 3 reruns passed.
 
 Browsers: Chrome (all suites), Microsoft Edge and Playwright's WebKit build (`engines`: map starts in 3D, search, no errors).
 WebKit here is Safari's engine on Windows, not Safari on an iPhone. **Firefox is not installed on this machine and was not tested.**
@@ -108,10 +116,6 @@ and folds the map data away; streets have paired carriageways and crosswalks; pl
   is claimed only where every segment is known.
 - Parked cars, stall lines and crosswalks outside the campus are illustrative. No live parking data; no accessible stalls shown,
   because no reliable source was found.
-- Search offers "S999" as probably building S9, while Find My Class leaves it unknown; both behaviours are asserted by existing
-  tests and the difference is still an open question.
-- During a camera flight, labels cross-fade and can overlap for a moment. On the narrowest phones a few labels sit partly under
-  the search bar.
 - Chrome decides when a waiting offline version takes over (once the old worker is idle; up to about 70 s in tests). Pages stay
   fresh meanwhile, and the new version is in charge once the tabs are closed.
 - Calendar import reads weekly classes only; other repeating patterns are listed as skipped.
@@ -121,6 +125,4 @@ and folds the map data away; streets have paired carriageways and crosswalks; pl
 
 1. Collect the photos listed in `docs/landmarks/phase6-landmarks.md` and model the next landmark.
 2. Test on physical phones (iOS Safari, Android Chrome) and in Firefox.
-3. Look into the small heap growth over repeated card openings.
-4. Decide the S999 behaviour (search and Find My Class should agree).
-5. Verify entrances and step-free segments for more buildings with the college.
+3. Verify entrances and step-free segments for more buildings with the college.
